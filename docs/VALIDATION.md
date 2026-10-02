@@ -1,5 +1,22 @@
 # v0.1 validation record
 
+## v0.1.1 update, 2026-10-03
+
+- `testDebugUnitTest assembleDebug lintDebug assembleDebugAndroidTest`: successful using JDK 17 / Gradle 8.14 / SDK 35.
+- **24 JVM tests passed**, including 13 provider/recovery regressions: correct ETH RPC host and native-balance retention; authenticated TRON reads, mainnet USDT identity and metadata-failure isolation; bounded HTTP 429 cooldown; BTC fallback and both branches; per-pair Spot queries, failed-pair isolation and invalid-market handling; unknown-value filters; retained tokens after partial discovery; Cardano cooldown persistence and upgrade migration; Koios address ownership and native assets using fixtures.
+- **4 Android UI tests passed** on the isolated API 36 emulator: existing onboarding/language flow; unavailable TRON balance with a visible quote and Cardano next-sync time; saving the new TronGrid key; and an unknown-price total displayed as an em dash.
+- Lint: **0 errors, 8 warnings**. APK signed with the same local debug key as v0.1.0 to support an in-place update.
+- Inspected new recovery/settings screens. `screenshots/v011-test-*.png` contain test fixtures and fabricated prices, never user wallet data or live prices.
+- Cardano uses a 24-hour interval per account, with the last attempt persisted before HTTP access. This limits synchronization attempts, not the number of calls within discovery. Price refresh remains independent; no scheduled background job is installed.
+- Physical Flex compatibility, user-network provider availability and real account/key end-to-end validation remain pending. A passing fixture test does not demonstrate a public endpoint's current availability.
+- Live read-only checks from the development machine: both Binance public hosts returned HTTP 200, trading Spot metadata and positive quotes for BTCUSDT/ETHUSDT/TRXUSDT/ADAUSDT; each scoped metadata response was about 2.2 KB. The old unfiltered exchange catalog exceeded the original 10,000,000-byte response limit, reproducing the price-loading failure. PublicNode's corrected ETH RPC returned a valid balance result for a public example address. A keyless TronGrid query for the public mainnet USDT contract returned account data; this does not establish availability for the user's phone/IP or eliminate the need for an API key. Koios tip returned HTTP 200. Exact check summary: `PUBLIC_API_V0.1.1.json`.
+
+SHA-256 of the v0.1.1 debug APK:
+
+`9d41860d19966e3beed149b1ef4434d691bd468bbdf5e10513c229a9daafc91f`
+
+The original v0.1.0 record follows.
+
 Verified 2026-10-03 (Asia/Taipei).
 
 | Check | Result |

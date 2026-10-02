@@ -1,6 +1,11 @@
 package io.ledgerlens.app.ui
 
 class Strings(private val language: String) {
+    fun explain(error: String): String = when {
+        error.contains("api.trongrid.io") && (error.contains("HTTP 429") || error.contains("HTTP 403") || error.contains("HTTP 401")) -> get("tronLimited") + "\n" + error
+        error.contains("binance") -> get("binanceUnavailable") + "\n" + error
+        else -> error
+    }
     operator fun get(key: String): String {
         val row = rows[key] ?: return key
         return row[when(language) { "zh-CN" -> 1; "en" -> 2; else -> 0 }]
@@ -12,6 +17,13 @@ class Strings(private val language: String) {
             "settings" to listOf("設定", "设置", "Settings"),
             "watchOnly" to listOf("唯讀硬體錢包", "只读硬件钱包", "WATCH-ONLY WALLET"),
             "total" to listOf("資產總值", "资产总值", "TOTAL PORTFOLIO"),
+            "knownSubtotal" to listOf("已取得資料的估值", "已取得数据的估值", "VALUE OF AVAILABLE DATA"),
+            "unknownBalance" to listOf("餘額尚未取得", "余额尚未获取", "Balance unavailable"),
+            "partialSync" to listOf("部分查詢未完成，已取得資料與上次持倉保留", "部分查询未完成，已取得数据与上次持仓保留", "Partial sync; available data and previous holdings retained"),
+            "tronLimited" to listOf("TronGrid 拒絕或限制查詢。請在設定填入有效的 TronGrid API key，儲存後稍候再更新。", "TronGrid 拒绝或限制查询。请在设置填写有效的 TronGrid API key，保存后稍候再更新。", "TronGrid restricted this query. Add a valid TronGrid API key in Settings, save, then retry after the cooldown."),
+            "binanceUnavailable" to listOf("無法取得 Binance 現貨報價；這不代表價格為零。請稍後更新並確認網路能連接 Binance。", "无法获取 Binance 现货报价；这不代表价格为零。请稍后更新并确认网络能连接 Binance。", "Binance Spot is unavailable; this does not mean the price is zero. Retry later and check network access to Binance."),
+            "cardanoDaily" to listOf("Cardano 持倉：每個帳戶每 24 小時最多同步一次，失敗也保留冷卻時間；價格可繼續更新。", "Cardano 持仓：每个账户每 24 小时最多同步一次，失败也保留冷却时间；价格可继续更新。", "Cardano holdings: at most one sync per account every 24 hours, including failed attempts. Prices can still refresh."),
+            "nextSync" to listOf("下次可同步持倉", "下次可同步持仓", "Next holdings sync available"),
             "spot" to listOf("Binance 現貨 · USDT", "Binance 现货 · USDT", "Binance Spot · USDT"),
             "refresh" to listOf("更新資產", "更新资产", "Refresh assets"),
             "updating" to listOf("正在更新…", "正在更新…", "Updating…"),
@@ -77,8 +89,12 @@ class Strings(private val language: String) {
             "revealHidden" to listOf("顯示手動隱藏的資產", "显示手动隐藏的资产", "Reveal manually hidden assets"),
             "totalHint" to listOf("隱藏設定只影響列表，資產總值仍包含所有帳戶。", "隐藏设置仅影响列表，资产总值仍包含所有账户。", "Visibility affects the list; totals still include all accounts."),
             "data" to listOf("資料來源", "数据来源", "Data sources"),
-            "dataHint" to listOf("價格：Binance 現貨。持倉：Blockstream、PublicNode、Blockscout、TronGrid、Blockfrost。查詢會將地址提供給對應服務。", "价格：Binance 现货。持仓：Blockstream、PublicNode、Blockscout、TronGrid、Blockfrost。查询会将地址发送给相应服务。", "Prices: Binance Spot. Holdings: Blockstream, PublicNode, Blockscout, TronGrid, Blockfrost. Queries disclose addresses to the respective service."),
+            "dataHint" to listOf("價格：Binance 現貨。持倉：mempool.space、Blockstream、PublicNode、Blockscout、TronGrid、Koios／Blockfrost。查詢會將地址提供給對應服務。", "价格：Binance 现货。持仓：mempool.space、Blockstream、PublicNode、Blockscout、TronGrid、Koios／Blockfrost。查询会将地址发送给相应服务。", "Prices: Binance Spot. Holdings: mempool.space, Blockstream, PublicNode, Blockscout, TronGrid, Koios/Blockfrost. Queries disclose addresses to the respective service."),
             "cardanoKey" to listOf("Cardano mainnet Blockfrost API key", "Cardano mainnet Blockfrost API key", "Cardano mainnet Blockfrost API key"),
+            "cardanoKeyHint" to listOf("有 key 時使用 Blockfrost；留空則使用公開 Koios API。", "有 key 时使用 Blockfrost；留空则使用公开 Koios API。", "Uses Blockfrost when a key is supplied; otherwise uses the public Koios API."),
+            "tronKey" to listOf("TronGrid API key", "TronGrid API key", "TronGrid API key"),
+            "tronKeyHint" to listOf("未填 key 容易遇到 HTTP 429。這是查詢服務的 key，與錢包私鑰無關。", "未填写 key 容易遇到 HTTP 429。这是查询服务的 key，与钱包私钥无关。", "Keyless queries may receive HTTP 429. This is a data-service key, separate from your wallet keys."),
+            "createTronKey" to listOf("前往 TronGrid 建立 API key", "前往 TronGrid 创建 API key", "Create an API key on TronGrid"),
             "ethKey" to listOf("Alchemy API key（選填）", "Alchemy API key（选填）", "Alchemy API key (optional)"),
             "ethKeyHint" to listOf("Ethereum 代幣預設用 Blockscout；若服務受限，可填入 Alchemy key。", "Ethereum 代币默认使用 Blockscout；若服务受限，可填写 Alchemy key。", "Ethereum tokens use Blockscout by default. Supply an Alchemy key if access is restricted."),
             "keyHint" to listOf("儲存在 Android Keystore 加密檔案中；不會上傳到 GitHub。", "保存在 Android Keystore 加密文件中；不会上传到 GitHub。", "Stored in an Android Keystore-encrypted file; never uploaded to GitHub."),

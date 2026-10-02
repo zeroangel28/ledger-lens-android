@@ -44,26 +44,42 @@ class PortfolioViewModel(app: Application): AndroidViewModel(app) {
         val session = transport ?: error("Connect Ledger first")
         val account = withContext(Dispatchers.Default) { PublicKeyReader.read(session, chain, index, name) }
         check(mutableState.value.accounts.none { it.chain == account.chain && it.path == account.path && it.publicKey == account.publicKey }) { "Account already imported" }
-        mutableState.update { it.copy(accounts = it.accounts + account) }; persist()
+        mutableState.update { it.copy(accounts = it.accounts + account, snapshots = it.snapshots + (account.id to AccountSnapshot(listOf(nativePlaceholder(account)), at = 0, complete = false))) }; persist()
     }
     fun refresh() = action {
+        mutableState.update { s -> s.copy(snapshots = s.snapshots + s.accounts.filter { s.snapshots[it.id]?.assets.isNullOrEmpty() }.associate {
+            it.id to (s.snapshots[it.id] ?: AccountSnapshot(emptyList(), at = 0)).copy(assets = listOf(nativePlaceholder(it)), complete = false)
+        }) }
         val before = mutableState.value
         if (before.accounts.isEmpty()) return@action
+        coroutineScope {
+        // Prices start immediately; a slow address scan never holds them back.
+        val firstPrices = async {
+            prices.prices(before.assets).also { batch ->
+                mutableState.update { s -> s.copy(snapshots = s.snapshots.mapValues { (_, snapshot) -> snapshot.copy(assets = snapshot.assets.map { a -> a.copy(quote = batch.quotes[a.id] ?: a.quote?.copy(state = QuoteState.STALE)) }) }, priceError = batch.error) }
+            }
+        }
         for (account in before.accounts) {
-            val old = before.snapshots[account.id]
+            val old = mutableState.value.snapshots[account.id]
+            val attemptedAt = System.currentTimeMillis()
+            if (account.chain == Chain.ADA && !cardanoSyncDue(old, attemptedAt)) continue
+            if (account.chain == Chain.ADA) {
+                // Persist before network access, so failure, cancellation and process death cannot reset the daily budget.
+                mutableState.update { s -> s.copy(snapshots = s.snapshots + (account.id to (old ?: AccountSnapshot(listOf(nativePlaceholder(account)), at = 0, complete = false)).copy(lastAttemptAt = attemptedAt))) }
+                persist()
+            }
             val snapshot = try {
                 val fresh = withContext(Dispatchers.Default) { balances.fetch(account, before.preferences) }
-                val current = fresh.assets.map { a -> val previous = old?.assets?.find { it.id == a.id }; a.copy(hidden = previous?.hidden ?: false, quote = previous?.quote?.copy(state = QuoteState.STALE)) }
-                val zeros = old?.assets.orEmpty().filter { previous -> current.none { it.id == previous.id } }.map { it.copy(quantity = java.math.BigDecimal.ZERO) }
-                fresh.copy(assets = current + zeros)
-            } catch (e: CancellationException) { throw e } catch (e: Exception) { (old ?: AccountSnapshot(emptyList(), at = 0)).copy(error = e.message ?: "Balance query failed") }
+                mergeSnapshot(fresh, old).copy(lastAttemptAt = attemptedAt)
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { (old ?: AccountSnapshot(listOf(nativePlaceholder(account)), at = 0)).copy(error = e.message ?: "Balance query failed", complete = false, lastAttemptAt = attemptedAt) }
             mutableState.update { it.copy(snapshots = it.snapshots + (account.id to snapshot)) }
         }
-        try {
-            val quotes = prices.prices(mutableState.value.assets)
-            mutableState.update { s -> s.copy(snapshots = s.snapshots.mapValues { (_, snapshot) -> snapshot.copy(assets = snapshot.assets.map { a -> a.copy(quote = quotes[a.id]) }) }, priceError = null, updatedAt = System.currentTimeMillis()) }
-        } catch (e: CancellationException) { throw e } catch (e: Exception) {
-            mutableState.update { s -> s.copy(priceError = e.message ?: "Price query failed", snapshots = s.snapshots.mapValues { (_, snapshot) -> snapshot.copy(assets = snapshot.assets.map { a -> a.copy(quote = a.quote?.copy(state = QuoteState.STALE)) }) }) }
+        val initial = firstPrices.await()
+        val requestedIds = before.assets.map { it.id }.toSet()
+        val discovered = prices.prices(mutableState.value.assets.filter { it.id !in requestedIds })
+        val quotes = initial.quotes + discovered.quotes
+        val priceError = listOfNotNull(initial.error, discovered.error).takeIf { it.isNotEmpty() }?.joinToString("\n")
+        mutableState.update { s -> s.copy(snapshots = s.snapshots.mapValues { (_, snapshot) -> snapshot.copy(assets = snapshot.assets.map { a -> a.copy(quote = quotes[a.id] ?: a.quote?.copy(state = QuoteState.STALE)) }) }, priceError = priceError, updatedAt = System.currentTimeMillis()) }
         }
         persist()
     }

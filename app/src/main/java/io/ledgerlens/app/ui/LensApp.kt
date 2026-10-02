@@ -19,6 +19,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
@@ -82,9 +85,9 @@ private fun timestamp(at: Long?) = if (at == null || at == 0L) "—" else Simple
     details?.let { asset -> ModalBottomSheet(onDismissRequest = { details = null }) {
         Column(Modifier.padding(24.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Text(asset.name, style = MaterialTheme.typography.headlineSmall)
-            KeyValue(s["quantity"], if (state.preferences.privacy) "••••" else quantity(asset.quantity))
+            KeyValue(s["quantity"], if (state.preferences.privacy) "••••" else if (!asset.balanceKnown) s["unknownBalance"] else quantity(asset.quantity))
             KeyValue(s["price"], if (state.preferences.privacy) "••••" else asset.quote?.let { quantity(it.price) } ?: "—")
-            KeyValue(s["value"], if (state.preferences.privacy) "••••" else money(asset.value))
+            KeyValue(s["value"], if (state.preferences.privacy) "••••" else if (!asset.balanceKnown || asset.quote == null) "—" else money(asset.value))
             KeyValue(s["priceTime"], timestamp(asset.quote?.at))
             Text(s[when(asset.quote?.state) { QuoteState.LIVE -> "live"; QuoteState.STALE -> "stale"; QuoteState.MISSING -> "missing"; null -> "unpriced" }], color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(s["contract"], style = MaterialTheme.typography.labelLarge)
@@ -107,8 +110,8 @@ private fun timestamp(at: Long?) = if (at == null || at == 0L) "—" else Simple
         item {
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer), shape = RoundedCornerShape(24.dp)) {
                 Column(Modifier.padding(24.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) { Icon(Icons.Outlined.Shield, null, Modifier.size(20.dp)); Text(s["total"], style = MaterialTheme.typography.labelLarge) }
-                    Text(if (state.preferences.privacy) "••••••" else money(state.total), style = MaterialTheme.typography.headlineLarge)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) { Icon(Icons.Outlined.Shield, null, Modifier.size(20.dp)); Text(s[if (state.valuationComplete) "total" else "knownSubtotal"], style = MaterialTheme.typography.labelLarge) }
+                    Text(if (state.preferences.privacy) "••••••" else if (state.accounts.isNotEmpty() && !state.hasKnownValuation) "—" else money(state.total), style = MaterialTheme.typography.headlineLarge)
                     Text(s["spot"], style = MaterialTheme.typography.bodyMedium)
                     HorizontalDivider(color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.2f))
                     Text(if (state.updatedAt == null) s["never"] else s["updated"] + " · " + timestamp(state.updatedAt), style = MaterialTheme.typography.bodySmall)
@@ -118,8 +121,8 @@ private fun timestamp(at: Long?) = if (at == null || at == 0L) "—" else Simple
         if (!preview && state.accounts.isNotEmpty()) item {
             FilledTonalButton(onClick = onRefresh, enabled = !state.busy, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Icon(Icons.Outlined.Refresh, null); Spacer(Modifier.width(8.dp)); Text(s[if (state.busy) "updating" else "refresh"]) }
         }
-        if (state.priceError != null) item { Notice(s["priceError"] + "\n" + state.priceError, Icons.Outlined.CloudOff) }
-        if (state.accounts.any { state.snapshots[it.id] == null || state.snapshots[it.id]?.error != null || state.snapshots[it.id]?.scanLimited == true } || state.assets.any { it.quote == null }) item { Notice(s["partial"], Icons.Outlined.Info) }
+        if (state.priceError != null) item { Notice(s["priceError"] + "\n" + s.explain(state.priceError), Icons.Outlined.CloudOff) }
+        if (!state.valuationComplete) item { Notice(s["partial"], Icons.Outlined.Info) }
         if (state.accounts.isEmpty()) item {
             Column(Modifier.fillMaxWidth().padding(vertical = 24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(20.dp)) {
                 Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceVariant) { Icon(Icons.Outlined.Hub, null, Modifier.padding(24.dp).size(48.dp), tint = MaterialTheme.colorScheme.primary) }
@@ -155,9 +158,10 @@ private fun timestamp(at: Long?) = if (at == null || at == 0L) "—" else Simple
                 Icon(Icons.Outlined.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(if (privacy) "••••" else quantity(asset.quantity), modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                Text(if (privacy) "•••• USDT" else money(asset.value) + " USDT", modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, textAlign = androidx.compose.ui.text.style.TextAlign.End)
+                Text(if (privacy) "••••" else if (!asset.balanceKnown) s["unknownBalance"] else quantity(asset.quantity), modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                Text(if (privacy) "•••• USDT" else if (!asset.balanceKnown || asset.quote == null) "— USDT" else money(asset.value) + " USDT", modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, textAlign = androidx.compose.ui.text.style.TextAlign.End)
             }
+            Text(s["price"] + " · " + (if (privacy) "••••" else asset.quote?.let { quantity(it.price) } ?: "—"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (asset.quote?.state != QuoteState.LIVE) Text(s[when(asset.quote?.state) { QuoteState.MISSING -> "missing"; QuoteState.STALE -> "stale"; else -> "unpriced" }], style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
@@ -177,8 +181,13 @@ private fun timestamp(at: Long?) = if (at == null || at == 0L) "—" else Simple
                     Text(a.address, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
                     Text(s["path"] + " · m/" + a.path, style = MaterialTheme.typography.bodySmall)
                     Text(s["balanceTime"] + " · " + timestamp(state.snapshots[a.id]?.at), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    state.snapshots[a.id]?.error?.let { Notice(s["syncError"] + "\n" + it, Icons.Outlined.CloudOff) }
+                    state.snapshots[a.id]?.error?.let { Notice(s["syncError"] + "\n" + s.explain(it), Icons.Outlined.CloudOff) }
+                    state.snapshots[a.id]?.warning?.let { Notice(s["partialSync"] + "\n" + s.explain(it), Icons.Outlined.Info) }
                     if (state.snapshots[a.id]?.scanLimited == true) Notice(s["scanLimited"], Icons.Outlined.Info)
+                    if (a.chain == Chain.ADA) {
+                        Text(s["cardanoDaily"], style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        state.snapshots[a.id]?.lastAttemptAt?.takeIf { it > 0 }?.let { Text(s["nextSync"] + " · " + timestamp(it + CARDANO_SYNC_INTERVAL_MS), style = MaterialTheme.typography.bodySmall) }
+                    }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         TextButton(onClick = { clipboard.setText(AnnotatedString(a.address)) }) { Icon(Icons.Outlined.ContentCopy, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(s["copy"]) }
                         TextButton(onClick = { onRemove(a) }, enabled = !state.busy) { Text(s["remove"], color = MaterialTheme.colorScheme.error) }
@@ -217,6 +226,8 @@ private fun timestamp(at: Long?) = if (at == null || at == 0L) "—" else Simple
 @Composable private fun Settings(p: Preferences, s: Strings, onChange: (Preferences) -> Unit, modifier: Modifier) {
     var key by remember(p.blockfrostKey) { mutableStateOf(p.blockfrostKey) }
     var ethKey by remember(p.alchemyKey) { mutableStateOf(p.alchemyKey) }
+    var tronKey by remember(p.tronGridKey) { mutableStateOf(p.tronGridKey) }
+    val uri = LocalUriHandler.current
     var gap by remember(p.scanGap) { mutableStateOf(p.scanGap.toString()) }; var max by remember(p.scanMax) { mutableStateOf(p.scanMax.toString()) }
     LazyColumn(modifier, contentPadding = PaddingValues(24.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
         item { Text(s["settings"], style = MaterialTheme.typography.headlineSmall) }
@@ -238,10 +249,15 @@ private fun timestamp(at: Long?) = if (at == null || at == 0L) "—" else Simple
             Section(s["data"]) {
                 Text(s["dataHint"], style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 OutlinedTextField(value = key, onValueChange = { key = it.trim() }, label = { Text(s["cardanoKey"]) }, visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth())
+                Text(s["cardanoKeyHint"], style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(s["cardanoDaily"], style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(s["keyHint"], style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 OutlinedTextField(value = ethKey, onValueChange = { ethKey = it.trim() }, label = { Text(s["ethKey"]) }, visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth())
                 Text(s["ethKeyHint"], style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Button(onClick = { onChange(p.copy(blockfrostKey = key, alchemyKey = ethKey)) }) { Text(s["save"]) }
+                OutlinedTextField(value = tronKey, onValueChange = { tronKey = it.trim() }, label = { Text(s["tronKey"]) }, visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth())
+                Text(s["tronKeyHint"], style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                TextButton(onClick = { uri.openUri("https://www.trongrid.io/") }) { Icon(Icons.Outlined.OpenInNew, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(s["createTronKey"]) }
+                Button(onClick = { onChange(p.copy(blockfrostKey = key, alchemyKey = ethKey, tronGridKey = tronKey)) }) { Text(s["save"]) }
             }
         }
         item {
@@ -253,7 +269,7 @@ private fun timestamp(at: Long?) = if (at == null || at == 0L) "—" else Simple
                 Button(onClick = { onChange(p.copy(scanGap = gap.toInt(), scanMax = max.toInt())) }, enabled = valid) { Text(s["save"]) }
             }
         }
-        item { Section(s["security"]) { Text(s["securityHint"], style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant); Text("Ledger Lens · v0.1.0", style = MaterialTheme.typography.labelMedium) } }
+        item { Section(s["security"]) { Text(s["securityHint"], style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant); Text("Ledger Lens · v0.1.1", style = MaterialTheme.typography.labelMedium) } }
     }
 }
 
@@ -268,7 +284,7 @@ private fun timestamp(at: Long?) = if (at == null || at == 0L) "—" else Simple
 }
 @Composable private fun KeyValue(key: String, value: String) { Column(verticalArrangement = Arrangement.spacedBy(4.dp)) { Text(key, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant); Text(value, fontFamily = FontFamily.Monospace) } }
 @Composable private fun Notice(text: String, icon: androidx.compose.ui.graphics.vector.ImageVector) {
-    Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(12.dp)) { Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) { Icon(icon, null, Modifier.size(20.dp)); Text(text, style = MaterialTheme.typography.bodyMedium) } }
+    Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(12.dp)) { Row(Modifier.fillMaxWidth().padding(16.dp).semantics { liveRegion = LiveRegionMode.Polite }, horizontalArrangement = Arrangement.spacedBy(12.dp)) { Icon(icon, null, Modifier.size(20.dp)); Text(text, style = MaterialTheme.typography.bodyMedium) } }
 }
 fun demoState(): PortfolioState {
     val now = 1790964000000L
