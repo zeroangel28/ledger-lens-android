@@ -15,8 +15,9 @@ import kotlinx.coroutines.ensureActive
 import kotlin.coroutines.coroutineContext
 
 class UsbLedger(private val connection: UsbDeviceConnection, private val usbInterface: UsbInterface, private val input: UsbEndpoint, private val output: UsbEndpoint): LedgerTransport {
-    override suspend fun exchange(apdu: ByteArray): ByteArray = withContext(Dispatchers.IO) {
-        ReadOnlyPolicy.validate(apdu)
+    override suspend fun exchange(apdu: ByteArray): ByteArray { ReadOnlyPolicy.validate(apdu); return transfer(apdu) }
+    override suspend fun exchangeAuthorized(apdu: ByteArray, permit: LedgerPermit): ByteArray { permit.validate(apdu); return transfer(apdu) }
+    private suspend fun transfer(apdu: ByteArray): ByteArray = withContext(Dispatchers.IO) {
         for (frame in LedgerFrames.encode(apdu, 64, true)) check(connection.bulkTransfer(output, frame, frame.size, 10000) == frame.size) { "USB write failed" }
         val decoder = LedgerFrames.Decoder(true)
         val deadline = System.nanoTime() + 120_000_000_000L

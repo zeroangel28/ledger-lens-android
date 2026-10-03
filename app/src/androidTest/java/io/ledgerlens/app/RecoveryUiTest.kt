@@ -51,7 +51,7 @@ class RecoveryUiTest {
         compose.onNodeWithText("前往 TronGrid 建立 API key").performScrollTo().assertIsDisplayed()
         compose.onAllNodesWithText("儲存設定").onFirst().performScrollTo().performClick()
         compose.runOnIdle { assertEquals("test-data-service-key", saved.tronGridKey) }
-        compose.onNodeWithText("Cardano 持倉：每個帳戶每 24 小時最多同步一次", substring = true).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Cardano 日常持倉每帳戶 24 小時同步一次", substring = true).performScrollTo().assertIsDisplayed()
         capture("recovery-settings.png")
     }
     @Test fun knownBalanceWithoutQuotesDoesNotShowZeroTotal() {

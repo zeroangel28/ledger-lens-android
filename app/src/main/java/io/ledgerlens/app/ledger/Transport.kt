@@ -4,7 +4,34 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.io.ByteArrayOutputStream
 
-interface LedgerTransport { suspend fun exchange(apdu: ByteArray): ByteArray; fun close() }
+interface LedgerTransport {
+    suspend fun exchange(apdu: ByteArray): ByteArray
+    suspend fun exchangeAuthorized(apdu: ByteArray, permit: LedgerPermit): ByteArray { permit.validate(apdu); return exchange(apdu) }
+    fun close()
+}
+
+/** A short-lived capability minted by the app after reviewing one draft (or a public address). */
+class LedgerPermit private constructor(private val chain: io.ledgerlens.app.model.Chain, private val signing: Boolean) {
+    private var active = true
+    private var remaining = 10_000
+    @Synchronized fun revoke() { active = false }
+    @Synchronized fun validate(apdu: ByteArray) {
+        require(active && remaining-- > 0) { "Ledger operation authorization expired" }
+        require(apdu.size >= 5 && apdu.size == 5 + (apdu[4].toInt() and 255)) { "Malformed APDU" }
+        val cla = apdu[0].toInt() and 255; val ins = apdu[1].toInt() and 255
+        val allowed = when (chain) {
+            io.ledgerlens.app.model.Chain.BTC -> (cla == 0xe1 && ins in (if (signing) setOf(0, 3, 4, 5) else setOf(0, 3, 5))) || (cla == 0xf8 && ins == 1)
+            io.ledgerlens.app.model.Chain.ETH -> cla == 0xe0 && ins in (if (signing) setOf(2, 4, 6, 0x0a) else setOf(2, 6))
+            io.ledgerlens.app.model.Chain.TRON -> cla == 0xe0 && ins in (if (signing) setOf(2, 4, 6) else setOf(2, 6))
+            io.ledgerlens.app.model.Chain.ADA -> cla == 0xd7 && ins in (if (signing) setOf(0, 0x10, 0x11, 0x21) else setOf(0, 0x10, 0x11))
+        }
+        require(allowed) { "Command is outside the approved Ledger operation" }
+    }
+    companion object {
+        fun address(chain: io.ledgerlens.app.model.Chain) = LedgerPermit(chain, false)
+        fun reviewedTransaction(chain: io.ledgerlens.app.model.Chain) = LedgerPermit(chain, true)
+    }
+}
 
 /** Only public-data commands can cross this boundary. No signing APDU is exposed. */
 object ReadOnlyPolicy {
@@ -17,6 +44,7 @@ object ReadOnlyPolicy {
 class SerializedTransport(private val delegate: LedgerTransport): LedgerTransport {
     private val mutex = Mutex()
     override suspend fun exchange(apdu: ByteArray): ByteArray = mutex.withLock { ReadOnlyPolicy.validate(apdu); delegate.exchange(apdu) }
+    override suspend fun exchangeAuthorized(apdu: ByteArray, permit: LedgerPermit): ByteArray = mutex.withLock { permit.validate(apdu); delegate.exchangeAuthorized(apdu, permit) }
     override fun close() = delegate.close()
 }
 

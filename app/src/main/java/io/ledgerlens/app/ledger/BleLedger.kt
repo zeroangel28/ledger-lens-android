@@ -60,8 +60,9 @@ class BleLedger private constructor(private val context: Context): LedgerTranspo
         else { write.writeType = BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT; write.value = bytes; gatt.writeCharacteristic(write) }
         check(started) { "BLE write could not start" }; check(withTimeout(15000) { writeResults.receive() } == BluetoothGatt.GATT_SUCCESS) { "BLE write failed" }
     }
-    override suspend fun exchange(apdu: ByteArray): ByteArray = withTimeout(120000) {
-        ReadOnlyPolicy.validate(apdu)
+    override suspend fun exchange(apdu: ByteArray): ByteArray { ReadOnlyPolicy.validate(apdu); return transfer(apdu) }
+    override suspend fun exchangeAuthorized(apdu: ByteArray, permit: LedgerPermit): ByteArray { permit.validate(apdu); return transfer(apdu) }
+    private suspend fun transfer(apdu: ByteArray): ByteArray = withTimeout(120000) {
         for (packet in LedgerFrames.encode(apdu, packetSize, false)) writePacket(packet)
         val decoder = LedgerFrames.Decoder(false)
         while (true) decoder.accept(notifications.receive())?.let { return@withTimeout it }

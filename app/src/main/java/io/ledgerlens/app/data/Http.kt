@@ -19,6 +19,20 @@ open class Http(private val client: OkHttpClient = OkHttpClient.Builder().connec
     private val cooldowns = java.util.concurrent.ConcurrentHashMap<String, Long>()
     open suspend fun get(url: String, headers: Map<String,String> = emptyMap()) = request(url, null, headers)
     open suspend fun post(url: String, body: String, headers: Map<String,String> = emptyMap()) = request(url, body, headers)
+    /** Submission is attempted once. A timeout is an unknown result, never an automatic second transfer. */
+    open suspend fun submit(url: String, body: ByteArray, contentType: String, headers: Map<String, String> = emptyMap()): String = withContext(Dispatchers.IO) {
+        require(url.startsWith("https://"))
+        val request = Request.Builder().url(url).post(body.toRequestBody(contentType.toMediaType())).apply { headers.forEach { (k, v) -> header(k, v) } }.build()
+        client.newBuilder().retryOnConnectionFailure(false).followRedirects(false).followSslRedirects(false).build().newCall(request).execute().use { response ->
+            val payload = response.body ?: error("${request.url.host}: empty submission response")
+            check(payload.contentLength() <= 1_000_000) { "${request.url.host}: submission response too large" }
+            val source = payload.source(); source.request(1_000_001)
+            check(source.buffer.size <= 1_000_000) { "${request.url.host}: submission response too large" }
+            val text = source.readUtf8()
+            if (!response.isSuccessful) throw ApiException(request.url.host, response.code)
+            text
+        }
+    }
     private suspend fun request(url: String, body: String?, headers: Map<String,String>): String = withContext(Dispatchers.IO) {
         require(url.startsWith("https://"))
         val builder = Request.Builder().url(url).header("Accept", "application/json")

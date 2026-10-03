@@ -1,4 +1,16 @@
-# v0.1 validation record
+# Validation record
+
+## v0.2.0 — 2026-10-03
+
+- Debug build, JVM tests, Android Lint and instrumentation APK build succeeded. **33 JVM tests passed; 10 offline transaction/signature tests passed; 10 Android instrumentation tests passed** on the isolated API 36 emulator. Lint: **0 errors, 8 warnings**.
+- Offline tests construct BTC, ETH, TRX, ADA, ERC-20 USDT, TRC-20 USDT and Cardano NIGHT transfers and exercise real cryptographic verification through official Ledger SDK adapters. Tests cover incorrect signatures, ownership, fees, BTC change and Cardano token conservation/minimum ADA. No user wallet keys or real transactions were used.
+- Android tests exercise the actual offline WebView/WASM engine, Kotlin Ledger bridge, signing permits and the translated send/receive screens. All seven asset builders run on Android; mocked ETH/USDT approvals verify the native signing bridge. Cardano SDK v7/v8 is tested offline, not on physical hardware.
+- Inspected receive QR/full address, NIGHT review with attached ADA separated from fees, and English light send form. Screenshots use public deterministic fixtures: [receive](screenshots/v020-receive.png), [NIGHT review](screenshots/v020-review.png), [send form](screenshots/v020-send-light.png). Screens scroll; the full address and explicit approval remain accessible.
+- Market cache persists available/missing pairs for 24 hours. Foreground quotes batch only held, verified pairs every 30 seconds. Cardano ordinary holdings retain the daily limit; transaction preparation and first confirmation explicitly bypass it. Cache/error/single-submission regressions are covered by JVM tests.
+- APK SHA-256: `3740621dfcb61f1b72508b9489b3f8855f0b59d673de365263cd558d7edf4094`. Debug signing certificate SHA-256: `d85236d6b2b4b426fd1929c514d3453240cf7062e6c7f9e5509a9c83e82a553a`, matching v0.1.1/v0.1.2 for an in-place update.
+- **Physical Flex USB/BLE approval, rejection, disconnect and all seven asset end-to-end transfers remain pending. No mainnet funds were sent. This is an experimental debug build, not a security-audited production release.** Live network/provider availability and Android API 26–35 runtime need device checks.
+
+## Historical v0.1 evidence
 
 ## v0.1.2 update, 2026-10-03
 

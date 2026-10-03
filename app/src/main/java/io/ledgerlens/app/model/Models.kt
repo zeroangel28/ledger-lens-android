@@ -13,6 +13,7 @@ enum class Chain(val symbol: String, val title: String, val coinType: Int, val d
 data class Account(val id: String, val name: String, val chain: Chain, val path: String, val publicKey: String, val address: String, val importedAt: Long = System.currentTimeMillis())
 enum class QuoteState { LIVE, MISSING, STALE }
 data class Quote(val price: BigDecimal, val state: QuoteState, val at: Long)
+data class SpotMarket(val tradable: Boolean, val checkedAt: Long)
 data class Asset(
     val id: String, val accountId: String, val chain: Chain, val symbol: String, val name: String,
     val quantity: BigDecimal, val contract: String? = null, val decimals: Int = 0,
@@ -24,7 +25,7 @@ data class Preferences(val language: String = "zh-TW", val theme: String = "syst
 data class AccountSnapshot(val assets: List<Asset>, val error: String? = null, val at: Long = System.currentTimeMillis(), val scanLimited: Boolean = false, val warning: String? = null, val complete: Boolean = true, val lastAttemptAt: Long = 0)
 const val CARDANO_SYNC_INTERVAL_MS = 24L * 60 * 60 * 1000
 fun cardanoSyncDue(snapshot: AccountSnapshot?, now: Long): Boolean = snapshot == null || snapshot.lastAttemptAt == 0L || now - snapshot.lastAttemptAt >= CARDANO_SYNC_INTERVAL_MS
-data class PortfolioState(val accounts: List<Account> = emptyList(), val snapshots: Map<String, AccountSnapshot> = emptyMap(), val preferences: Preferences = Preferences(), val busy: Boolean = false, val message: String? = null, val priceError: String? = null, val updatedAt: Long? = null) {
+data class PortfolioState(val accounts: List<Account> = emptyList(), val snapshots: Map<String, AccountSnapshot> = emptyMap(), val preferences: Preferences = Preferences(), val busy: Boolean = false, val message: String? = null, val priceError: String? = null, val updatedAt: Long? = null, val spotMarkets: Map<String, SpotMarket> = emptyMap(), val priceBusy: Boolean = false, val transfers: List<TransferRecord> = emptyList()) {
     val assets get() = accounts.flatMap { snapshots[it.id]?.assets.orEmpty() }
     val total get() = assets.fold(BigDecimal.ZERO) { sum, a -> sum + a.value }
     val visible get() = assets.filter { isVisible(it, preferences) }

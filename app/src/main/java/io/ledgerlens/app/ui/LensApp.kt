@@ -49,7 +49,11 @@ private fun timestamp(at: Long?) = if (at == null || at == 0L) "—" else Simple
     state: PortfolioState, devices: List<NearbyLedger>, connection: String?, onRefresh: () -> Unit,
     onUsb: () -> Unit, onScan: () -> Unit, onBle: (String) -> Unit, onDisconnect: () -> Unit,
     onImport: (Chain, Int, String) -> Unit, onPreferences: (Preferences) -> Unit,
-    onHide: (String) -> Unit, onRemove: (String) -> Unit, onDismiss: () -> Unit
+    onHide: (String) -> Unit, onRemove: (String) -> Unit, onDismiss: () -> Unit,
+    onPrices: () -> Unit = onRefresh,
+    transfer: TransferUi = TransferUi(), onSend: (String) -> Unit = {}, onTransferEdit: (String, String, Boolean) -> Unit = { _, _, _ -> },
+    onTransferClose: () -> Unit = {}, onTransferScan: () -> Unit = {}, onPrepare: () -> Unit = {}, onConfirm: () -> Unit = {},
+    onVerify: (String) -> Unit = {}, onStatus: () -> Unit = {}
 ) {
     val s = remember(state.preferences.language) { Strings(state.preferences.language) }
     var tab by rememberSaveable { mutableIntStateOf(0) }
@@ -57,6 +61,8 @@ private fun timestamp(at: Long?) = if (at == null || at == 0L) "—" else Simple
     var preview by rememberSaveable { mutableStateOf(false) }
     var details by remember { mutableStateOf<Asset?>(null) }
     var remove by remember { mutableStateOf<Account?>(null) }
+    var receiving by rememberSaveable { mutableStateOf<String?>(null) }
+    var receivingAsset by rememberSaveable { mutableStateOf<String?>(null) }
     val shown = if (preview) demoState().copy(preferences = state.preferences) else state
     Scaffold(
         topBar = { Column {
@@ -73,8 +79,8 @@ private fun timestamp(at: Long?) = if (at == null || at == 0L) "—" else Simple
     ) { padding ->
         Box(Modifier.padding(padding).fillMaxSize(), contentAlignment = Alignment.TopCenter) {
             when (tab) {
-                0 -> Overview(shown, s, preview, { preview = !preview }, { connect = true }, onRefresh, { tab = 2 }, { details = it }, Modifier.widthIn(max = 840.dp).fillMaxWidth())
-                1 -> Accounts(state, s, { connect = true }, { remove = it }, Modifier.widthIn(max = 840.dp).fillMaxWidth())
+                0 -> Overview(shown, s, preview, { preview = !preview }, { connect = true }, onPrices, { tab = 2 }, { details = it }, Modifier.widthIn(max = 840.dp).fillMaxWidth())
+                1 -> Accounts(state, s, { connect = true }, { remove = it }, Modifier.widthIn(max = 840.dp).fillMaxWidth(), onRefresh, { receiving = it.id; receivingAsset = null }, onStatus)
                 else -> Settings(state.preferences, s, onPreferences, Modifier.widthIn(max = 840.dp).fillMaxWidth())
             }
         }
@@ -92,10 +98,20 @@ private fun timestamp(at: Long?) = if (at == null || at == 0L) "—" else Simple
             Text(s[when(asset.quote?.state) { QuoteState.LIVE -> "live"; QuoteState.STALE -> "stale"; QuoteState.MISSING -> "missing"; null -> "unpriced" }], color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(s["contract"], style = MaterialTheme.typography.labelLarge)
             Text(asset.contract ?: s["native"], fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodyMedium)
+            if (!preview) {
+                Button(onClick = { receiving = asset.accountId; receivingAsset = asset.id; details = null }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(s["receive"]) }
+                if (canTransfer(asset)) OutlinedButton(onClick = { onSend(asset.id); details = null }, enabled = !state.busy, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(s["send"]) }
+            }
             if (!preview) FilledTonalButton(onClick = { onHide(asset.id); details = null }, modifier = Modifier.fillMaxWidth()) { Text(s[if (asset.hidden) "show" else "hide"]) }
             Spacer(Modifier.height(24.dp))
         }
     } }
+    if (!connect) {
+        state.accounts.find { it.id == receiving }?.let { a -> ReceiveScreen(a, s, state.busy, connection, { receiving = null }, { connect = true }, { onVerify(a.id) }, state.assets.find { it.id == receivingAsset }) }
+        state.assets.find { it.id == transfer.assetId }?.let { asset -> state.accounts.find { it.id == asset.accountId }?.let { account ->
+            SendScreen(transfer, asset, account, s, connection, onTransferClose, { connect = true }, onTransferEdit, onTransferScan, onPrepare, onConfirm)
+        } }
+    }
     remove?.let { a -> AlertDialog(onDismissRequest = { remove = null }, title = { Text(s["remove"]) }, text = { Text(a.name + "\n\n" + s["removeBody"]) }, confirmButton = { TextButton(onClick = { onRemove(a.id); remove = null }) { Text(s["remove"]) } }, dismissButton = { TextButton(onClick = { remove = null }) { Text(s["cancel"]) } }) }
     state.message?.let { message -> AlertDialog(onDismissRequest = onDismiss, title = { Text("Ledger Lens") }, text = { Text(message) }, confirmButton = { TextButton(onClick = onDismiss) { Text(s["close"]) } }) }
 }
@@ -119,7 +135,7 @@ private fun timestamp(at: Long?) = if (at == null || at == 0L) "—" else Simple
             }
         }
         if (!preview && state.accounts.isNotEmpty()) item {
-            FilledTonalButton(onClick = onRefresh, enabled = !state.busy, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Icon(Icons.Outlined.Refresh, null); Spacer(Modifier.width(8.dp)); Text(s[if (state.busy) "updating" else "refresh"]) }
+            FilledTonalButton(onClick = onRefresh, enabled = !state.priceBusy, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Icon(Icons.Outlined.Refresh, null); Spacer(Modifier.width(8.dp)); Text(s[if (state.priceBusy) "updating" else "refreshPrices"]) }
         }
         if (state.priceError != null) item { Notice(s["priceError"] + "\n" + s.explain(state.priceError), Icons.Outlined.CloudOff) }
         if (!state.valuationComplete) item { Notice(s["partial"], Icons.Outlined.Info) }
@@ -167,11 +183,12 @@ private fun timestamp(at: Long?) = if (at == null || at == 0L) "—" else Simple
     }
 }
 
-@Composable private fun Accounts(state: PortfolioState, s: Strings, onConnect: () -> Unit, onRemove: (Account) -> Unit, modifier: Modifier) {
+@Composable private fun Accounts(state: PortfolioState, s: Strings, onConnect: () -> Unit, onRemove: (Account) -> Unit, modifier: Modifier, onRefresh: () -> Unit, onReceive: (Account) -> Unit, onStatus: () -> Unit) {
     val clipboard = LocalClipboardManager.current
     LazyColumn(modifier, contentPadding = PaddingValues(24.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
         item { Text(s["accounts"], style = MaterialTheme.typography.headlineSmall); Spacer(Modifier.height(8.dp)); Text(s["accountHint"], color = MaterialTheme.colorScheme.onSurfaceVariant) }
         item { Button(onClick = onConnect, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Icon(Icons.Outlined.Add, null); Spacer(Modifier.width(8.dp)); Text(s["import"]) } }
+        if (state.accounts.isNotEmpty()) item { OutlinedButton(onClick = onRefresh, enabled = !state.busy, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(s["refresh"]) } }
         if (state.accounts.isEmpty()) item { Text(s["accountEmpty"]) }
         items(state.accounts, key = { it.id }) { a ->
             OutlinedCard(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) {
@@ -189,12 +206,14 @@ private fun timestamp(at: Long?) = if (at == null || at == 0L) "—" else Simple
                         state.snapshots[a.id]?.lastAttemptAt?.takeIf { it > 0 }?.let { Text(s["nextSync"] + " · " + timestamp(it + CARDANO_SYNC_INTERVAL_MS), style = MaterialTheme.typography.bodySmall) }
                     }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        TextButton(onClick = { onReceive(a) }) { Icon(Icons.Outlined.QrCode, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(s["receive"]) }
                         TextButton(onClick = { clipboard.setText(AnnotatedString(a.address)) }) { Icon(Icons.Outlined.ContentCopy, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(s["copy"]) }
                         TextButton(onClick = { onRemove(a) }, enabled = !state.busy) { Text(s["remove"], color = MaterialTheme.colorScheme.error) }
                     }
                 }
             }
         }
+        if (state.transfers.isNotEmpty()) item { TransferHistory(state.transfers, s, onStatus) }
     }
 }
 

@@ -14,3 +14,16 @@ Hardware testing is still pending. Run with a real Flex and Android phone before
 10. Restart the app to confirm encrypted persistence of accounts, exact quantities, settings and API keys. Check that repository/APK contains no wallet-specific data or provider credentials.
 
 The unit/emulator checks in `VALIDATION.md` do not substitute for these device checks.
+
+## v0.2 send/receive checks
+
+Repeat each flow on USB and BLE for BTC Native SegWit, ETH, TRX, ADA, Ethereum USDT, TRON USDT and Cardano NIGHT. Record firmware/app versions; use separately controlled minimal-value accounts.
+
+1. Receive: compare imported address, QR payload, copied/shared text and device-displayed address. Check asset/network labels and Ledger rejection.
+2. Send: verify paste/QR, exact decimals, maximum amount, fresh balance/fee data, insufficient native fees and full recipient. NIGHT attached ADA must be shown independently and unrelated Cardano tokens must return as change.
+3. Confirm: only the explicit phone action starts signing. Compare device address, amount and token; reject once. No rejected or incorrectly verified signature may broadcast.
+4. Disconnect/lock/change chain app during signing: show a failure; no automatic retry or transaction submission. Expired/edited drafts require fresh preparation and review.
+5. After broadcast, show pending until first successful chain confirmation. Restart while pending; preserve transaction ID and prevent another unresolved transfer from the same account. Test an uncertain HTTP response; never automatically resubmit.
+6. On first confirmation refresh source holdings once. Ordinary Cardano refresh remains daily; price-only refresh must not query Cardano holdings. Backgrounding stops quote/status timers.
+
+Passing mock/emulator checks is not evidence that the physical device displayed or approved a transaction.

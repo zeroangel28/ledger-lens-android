@@ -50,7 +50,10 @@ class EncryptedStore(context: Context) {
                 })
                 snapshots.put(id, JSONObject().put("assets", assets).put("at", snapshot.at).put("error", snapshot.error).put("limited", snapshot.scanLimited).put("warning", snapshot.warning).put("complete", snapshot.complete).put("lastAttemptAt", snapshot.lastAttemptAt))
             }
-            return JSONObject().put("schema", 1).put("accounts", accounts).put("preferences", prefs).put("snapshots", snapshots).put("updated", s.updatedAt)
+            val markets = JSONObject()
+            s.spotMarkets.forEach { (pair, market) -> markets.put(pair, JSONObject().put("tradable", market.tradable).put("checkedAt", market.checkedAt)) }
+            val transfers = JSONArray(s.transfers.map { t -> JSONObject().put("txid", t.txid).put("accountId", t.accountId).put("chain", t.chain.name).put("symbol", t.symbol).put("recipient", t.recipient).put("amount", t.amount).put("status", t.status.name).put("createdAt", t.createdAt).put("balanceUpdateAttempted", t.balanceUpdateAttempted).put("error", t.error) })
+            return JSONObject().put("schema", 1).put("accounts", accounts).put("preferences", prefs).put("snapshots", snapshots).put("updated", s.updatedAt).put("spotMarkets", markets).put("transfers", transfers)
         }
         fun decode(root: JSONObject): PortfolioState {
             require(root.getInt("schema") == 1)
@@ -64,7 +67,14 @@ class EncryptedStore(context: Context) {
                 } }
                 AccountSnapshot(assets, snapshot.optString("error").takeIf { it.isNotEmpty() }, snapshot.getLong("at"), snapshot.optBoolean("limited"), snapshot.optString("warning").takeIf { it.isNotEmpty() }, snapshot.optBoolean("complete", true), snapshot.optLong("lastAttemptAt", if (accounts.any { it.id == id && it.chain == Chain.ADA }) snapshot.getLong("at") else 0))
             } }
-            return PortfolioState(accounts, snapshots, preferences, updatedAt = if (root.isNull("updated")) null else root.getLong("updated"))
+            val markets = root.optJSONObject("spotMarkets")?.let { rows -> rows.keys().asSequence().filter { it.matches(Regex("[A-Z0-9]{1,32}USDT")) }.associateWith { pair ->
+                val row = rows.getJSONObject(pair); SpotMarket(row.getBoolean("tradable"), row.getLong("checkedAt"))
+            } }.orEmpty()
+            val transfers = root.optJSONArray("transfers")?.let { rows -> (0 until rows.length()).map { index ->
+                val t = rows.getJSONObject(index)
+                TransferRecord(t.getString("txid"), t.getString("accountId"), Chain.valueOf(t.getString("chain")), t.getString("symbol"), t.getString("recipient"), t.getString("amount"), TransferStatus.valueOf(t.getString("status")), t.getLong("createdAt"), t.optBoolean("balanceUpdateAttempted"), t.optString("error").takeIf { it.isNotBlank() })
+            } }.orEmpty()
+            return PortfolioState(accounts, snapshots, preferences, updatedAt = if (root.isNull("updated")) null else root.getLong("updated"), spotMarkets = markets, transfers = transfers)
         }
     }
 }
