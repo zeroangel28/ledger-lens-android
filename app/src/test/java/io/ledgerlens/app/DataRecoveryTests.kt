@@ -109,6 +109,34 @@ class DataRecoveryTests {
         assertNotNull(result.error)
     }
 
+    @Test fun cardanoNightRecoversMissingPriceByFullAssetIdentityAndRejectsLookalikes() = runBlocking {
+        val unit = "0691b2fecca1ac4f53cb6dfb00b7013e561d1f34403b957cbb5af1fa4e49474854"
+        val night = asset(Chain.ADA).copy(id = "night", symbol = "NIGHT", name = "Midnight", contract = unit,
+            quantity = BigDecimal("123.456789"), decimals = 6, quote = Quote(BigDecimal.ZERO, QuoteState.MISSING, 1))
+        val uppercase = night.copy(id = "uppercase", contract = unit.uppercase(), symbol = "TOKEN")
+        val wrongPolicy = night.copy(id = "wrong-policy", contract = "a".repeat(56) + "4e49474854")
+        val wrongName = night.copy(id = "wrong-name", contract = unit.take(56) + "4e4947485432")
+        val wrongChain = night.copy(id = "wrong-chain", chain = Chain.ETH)
+        val http = FakeHttp { url, _, _ ->
+            when {
+                url.endsWith("exchangeInfo?symbol=NIGHTUSDT&showPermissionSets=false") -> listing("NIGHTUSDT")
+                url.endsWith("ticker/price?symbol=NIGHTUSDT") -> """{"symbol":"NIGHTUSDT","price":"0.05046000"}"""
+                else -> error("Unexpected endpoint: $url")
+            }
+        }
+        val result = BinancePrices(http).prices(listOf(night, uppercase, wrongPolicy, wrongName, wrongChain))
+        assertNull(result.error)
+        assertEquals(2, http.urls.size)
+        for (id in listOf(night.id, uppercase.id)) {
+            assertEquals(BigDecimal("0.05046000"), result.quotes.getValue(id).price)
+            assertEquals(QuoteState.LIVE, result.quotes.getValue(id).state)
+        }
+        for (id in listOf(wrongPolicy.id, wrongName.id, wrongChain.id)) {
+            assertEquals(BigDecimal.ZERO, result.quotes.getValue(id).price)
+            assertEquals(QuoteState.MISSING, result.quotes.getValue(id).state)
+        }
+    }
+
     @Test fun onlyConfirmedInvalidPairIsPricedAtZero() = runBlocking {
         val http = FakeHttp { _, _, _ -> throw ApiException("data-api.binance.vision", 400, -1121) }
         val result = BinancePrices(http).prices(listOf(asset(Chain.ETH)))

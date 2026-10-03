@@ -1,5 +1,13 @@
 # v0.1 validation record
 
+## v0.1.2 update, 2026-10-03
+
+- `testDebugUnitTest lintDebug assembleDebug`: successful. **25 JVM tests passed**, 0 failures/errors; Lint **0 errors, 8 warnings**.
+- New regression: Cardano NIGHT recovers a missing quote through NIGHTUSDT Spot; uppercase hex identifies the same asset; duplicate accounts share the pair request; a different policy, asset name or chain cannot obtain NIGHT's quote by copying its ticker.
+- Live read-only Binance check: NIGHTUSDT reports `TRADING`, `isSpotTradingAllowed=true` and a positive ticker price. Cardano Foundation's token registry confirms the full NIGHT asset unit, ticker and six decimals. See `PUBLIC_API_V0.1.2.json` and `V0.1.2.md` for sources.
+- APK certificate SHA-256 matches the delivered v0.1.1 build: `d85236d6b2b4b426fd1929c514d3453240cf7062e6c7f9e5509a9c83e82a553a`. APK SHA-256: `e85ae029b7129ce1ed7afa37fb43ce32ff67c3b4ae2d4cafadcde92a8e77bc44`.
+- No UI, holdings lookup or cooldown logic changed; the existing v0.1.1 UI test evidence remains applicable to unchanged screens. This patch adds no Cardano API requests. Samsung installation is pending a running, authorized local ADB service.
+
 ## v0.1.1 update, 2026-10-03
 
 - `testDebugUnitTest assembleDebug lintDebug assembleDebugAndroidTest`: successful using JDK 17 / Gradle 8.14 / SDK 35.

@@ -15,9 +15,17 @@ object PriceMapping {
         "ETH:0x2260fac5e5542a773aa44fbcfedf7c193bc2c599" to "WBTC",
         "ETH:0x514910771af9ca656af840dff83e8264ecf986ca" to "LINK",
         "ETH:0x7d1afa7b718fb893db30a3abc0cfc608aacfebb0" to "MATIC",
-        "TRON:TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t" to "USDT"
+        "TRON:TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t" to "USDT",
+        // Cardano native asset: the full policy ID + hex asset name, verified against
+        // Midnight's NIGHT identity and cardano-foundation/cardano-token-registry.
+        "ADA:0691b2fecca1ac4f53cb6dfb00b7013e561d1f34403b957cbb5af1fa4e49474854" to "NIGHT"
     )
-    fun symbol(a: Asset): String? = if (a.contract == null) a.chain.symbol else contracts["${a.chain.name}:${if (a.chain == Chain.ETH) a.contract.lowercase() else a.contract}"]
+    fun symbol(a: Asset): String? {
+        val contract = a.contract ?: return a.chain.symbol
+        // Ethereum and Cardano identities are hex; TRON's Base58 identity is case-sensitive.
+        val identity = if (a.chain == Chain.ETH || a.chain == Chain.ADA) contract.lowercase() else contract
+        return contracts["${a.chain.name}:$identity"]
+    }
 }
 data class PriceBatch(val quotes: Map<String, Quote>, val error: String? = null)
 
