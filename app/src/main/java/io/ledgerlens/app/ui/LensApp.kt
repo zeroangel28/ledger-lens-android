@@ -56,7 +56,8 @@ private fun timestamp(at: Long?) = if (at == null || at == 0L) "—" else Simple
     onVerify: (String, Int) -> Unit = { _, _ -> }, onStatus: () -> Unit = {}, onGenerateReceive: (String) -> Unit = {},
     priceAlerts: PriceAlertStatus = PriceAlertStatus(), onPriceAlerts: (PriceAlertSettings) -> Unit = {}, onTestNotification: () -> Unit = {}, onNotificationSettings: () -> Unit = {},
     history: PortfolioHistory = PortfolioHistory(), onHistory: () -> Unit = {}, backgroundHealth: BackgroundHealth = BackgroundHealth(),
-    onBatterySettings: () -> Unit = {}, onBatteryOptimizationSettings: () -> Unit = {}, onBackgroundTest: () -> Unit = {}
+    onBatterySettings: () -> Unit = {}, onBatteryOptimizationSettings: () -> Unit = {}, onBackgroundTest: () -> Unit = {},
+    onMarketOpened: () -> Unit = {}, onWatchlist: (Set<WatchCoin>) -> Unit = {}
 ) {
     val s = remember(state.preferences.language) { Strings(state.preferences.language) }
     var tab by rememberSaveable { mutableIntStateOf(0) }
@@ -66,6 +67,7 @@ private fun timestamp(at: Long?) = if (at == null || at == 0L) "—" else Simple
     var remove by remember { mutableStateOf<Account?>(null) }
     var receiving by rememberSaveable { mutableStateOf<String?>(null) }
     var receivingAsset by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(tab) { if (tab == 3) onMarketOpened() }
     val shown = if (preview) demoState().copy(preferences = state.preferences) else state
     Scaffold(
         topBar = { Column {
@@ -75,7 +77,7 @@ private fun timestamp(at: Long?) = if (at == null || at == 0L) "—" else Simple
             if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         } },
         bottomBar = { NavigationBar {
-            listOf("overview" to Icons.Outlined.AccountBalanceWallet, "accounts" to Icons.Outlined.Link, "settings" to Icons.Outlined.Settings).forEachIndexed { index, (key, icon) ->
+            listOf("overview" to Icons.Outlined.AccountBalanceWallet, "accounts" to Icons.Outlined.Link, "settings" to Icons.Outlined.Settings, "market" to Icons.Outlined.ShowChart).forEachIndexed { index, (key, icon) ->
                 NavigationBarItem(selected = tab == index, onClick = { tab = index }, icon = { Icon(icon, null) }, label = { Text(s[key]) })
             }
         } }
@@ -84,6 +86,7 @@ private fun timestamp(at: Long?) = if (at == null || at == 0L) "—" else Simple
             when (tab) {
                 0 -> Overview(shown, s, preview, { preview = !preview }, { connect = true }, onPrices, { tab = 2 }, { details = it }, Modifier.widthIn(max = 840.dp).fillMaxWidth(), history, onHistory, onRefresh)
                 1 -> Accounts(state, s, { connect = true }, { remove = it }, Modifier.widthIn(max = 840.dp).fillMaxWidth(), onRefresh, { receiving = it.id; receivingAsset = null }, onStatus)
+                3 -> MarketScreen(state, s, onPrices, onWatchlist, Modifier.widthIn(max = 840.dp).fillMaxWidth())
                 else -> Settings(state.preferences, s, onPreferences, Modifier.widthIn(max = 840.dp).fillMaxWidth(), priceAlerts, onPriceAlerts, onTestNotification, onNotificationSettings, backgroundHealth, onBatterySettings, onBatteryOptimizationSettings, onBackgroundTest)
             }
         }

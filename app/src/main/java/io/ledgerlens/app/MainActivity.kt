@@ -74,7 +74,8 @@ class MainActivity: ComponentActivity() {
                     onTestNotification = { withNotifications(model::testPriceNotification) }, onNotificationSettings = { startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)) },
                     history = history, onHistory = model::refreshHistory, backgroundHealth = backgroundHealth,
                     onBatterySettings = { openBackgroundSettings(false) }, onBatteryOptimizationSettings = { openBackgroundSettings(true) },
-                    onBackgroundTest = { withNotifications(model::scheduleBackgroundTest) })
+                    onBackgroundTest = { withNotifications(model::scheduleBackgroundTest) },
+                    onMarketOpened = model::openMarket, onWatchlist = model::updateWatchlist)
             }
         }
     }

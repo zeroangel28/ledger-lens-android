@@ -93,6 +93,23 @@ class PortfolioViewModel(app: Application): AndroidViewModel(app) {
         }
     }
     fun refreshPrices() { viewModelScope.launch { refreshQuotes() } }
+    private var marketOpened = false
+
+    fun openMarket() {
+        marketOpened = true
+        viewModelScope.launch { refreshQuotes(waitForCurrent = true) }
+    }
+
+    fun updateWatchlist(coins: Set<WatchCoin>) {
+        if (storageLocked) {
+            reportMessage("Encrypted storage is unavailable")
+            return
+        }
+        mutableState.update { it.copy(watchlist = coins) }
+        saveAsync()
+        openMarket()
+    }
+
     fun refreshHistory() {
         if (storageLocked) return
         requestedHistoryAssets = mutableState.value.assets
@@ -115,14 +132,23 @@ class PortfolioViewModel(app: Application): AndroidViewModel(app) {
             finally { mutableHistory.update { it.copy(loading = false) } }
         }
     }
-    private suspend fun refreshQuotes() {
-        if (storageLocked || !quoteMutex.tryLock()) return
+    private suspend fun refreshQuotes(waitForCurrent: Boolean = false) {
+        if (storageLocked) return
+        if (waitForCurrent) quoteMutex.lock() else if (!quoteMutex.tryLock()) return
         try {
-            val assets = mutableState.value.assets
-            if (assets.isEmpty()) return
+            val current = mutableState.value
+            val assets = current.assets
+            val watch = if (marketOpened) current.watchlist + setOf(WatchCoin.ADA, WatchCoin.NIGHT) else emptySet()
+            if (assets.isEmpty() && watch.isEmpty()) return
             mutableState.update { it.copy(priceBusy = true) }
-            val batch = prices.prices(assets)
-            mutableState.update { s -> s.copy(snapshots = s.snapshots.mapValues { (_, snapshot) -> snapshot.copy(assets = snapshot.assets.map { a -> a.copy(quote = batch.quotes[a.id] ?: a.quote?.copy(state = QuoteState.STALE)) }) }, priceError = batch.error, updatedAt = System.currentTimeMillis(), spotMarkets = prices.cache) }
+            val batch = prices.prices(assets, watch)
+            mutableState.update { s -> s.copy(snapshots = s.snapshots.mapValues { (_, snapshot) -> snapshot.copy(assets = snapshot.assets.map { a -> a.copy(quote = batch.quotes[a.id] ?: a.quote?.copy(state = QuoteState.STALE)) }) }, priceError = batch.error, updatedAt = System.currentTimeMillis(), spotMarkets = prices.cache,
+                watchQuotes = watch.mapNotNull { coin ->
+                    val quote = batch.watchQuotes[coin] ?: s.watchQuotes[coin]?.copy(state = QuoteState.STALE)
+                    quote?.let { coin to it }
+                }.toMap(),
+                watchPriceError = batch.watchError
+            ) }
             persist()
             val alertSnapshot = mutableState.value
             // Alert reference I/O is independent of quote cadence; this child stops with its caller.

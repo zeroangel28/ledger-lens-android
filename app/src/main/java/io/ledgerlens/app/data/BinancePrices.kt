@@ -30,7 +30,12 @@ object PriceMapping {
         return contracts["${a.chain.name}:$identity"]
     }
 }
-data class PriceBatch(val quotes: Map<String, Quote>, val error: String? = null)
+data class PriceBatch(
+    val quotes: Map<String, Quote>,
+    val error: String? = null,
+    val watchQuotes: Map<WatchCoin, Quote> = emptyMap(),
+    val watchError: String? = null
+)
 
 class BinancePrices(private val http: Http, cached: Map<String, SpotMarket> = emptyMap(), private val clock: () -> Long = System::currentTimeMillis) {
     private val listings = cached.toMutableMap()
@@ -78,11 +83,16 @@ class BinancePrices(private val http: Http, cached: Map<String, SpotMarket> = em
         }
         return result
     }
-    suspend fun prices(assets: List<Asset>): PriceBatch = mutex.withLock {
+    suspend fun prices(assets: List<Asset>, watch: Set<WatchCoin> = emptySet()): PriceBatch = mutex.withLock {
         val now = clock()
         val bySymbol = mutableMapOf<String, Quote>()
-        val errors = mutableListOf<String>()
-        val requested = assets.mapNotNull { PriceMapping.symbol(it) }.filter { it != "USDT" }.distinct()
+        val errors = mutableMapOf<String, String>()
+        fun report(pairs: List<String>, reason: String) {
+            for (pair in pairs) errors[pair.removeSuffix("USDT")] = "$pair: $reason"
+        }
+        val walletSymbols = assets.mapNotNull(PriceMapping::symbol).toSet()
+        val watchSymbols = watch.map { it.name }.toSet()
+        val requested = (watchSymbols + walletSymbols) - "USDT"
         val live = mutableListOf<String>()
         for (symbol in requested) {
             val pair = symbol + "USDT"
@@ -103,7 +113,7 @@ class BinancePrices(private val http: Http, cached: Map<String, SpotMarket> = em
                 }
                 if (tradable) live += symbol else bySymbol[symbol] = Quote(BigDecimal.ZERO, QuoteState.MISSING, now)
             } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { errors += "$pair: ${e.message ?: "Market query failed"}" }
+            catch (e: Exception) { report(listOf(pair), e.message ?: "Market query failed") }
         }
         suspend fun fetch(symbols: List<String>) {
             if (symbols.isEmpty()) return
@@ -112,14 +122,15 @@ class BinancePrices(private val http: Http, cached: Map<String, SpotMarket> = em
                 val query = if (pairs.size == 1) "symbol=${pairs.single()}" else "symbols=" + URLEncoder.encode(JSONArray(pairs).toString(), "UTF-8")
                 val text = readSpot("/api/v3/ticker/price?$query")
                 val rows = if (pairs.size == 1) JSONArray().put(JSONObject(text)) else JSONArray(text)
+                val receivedAt = clock()
                 val seen = mutableSetOf<String>()
                 for (i in 0 until rows.length()) {
                     val row = rows.getJSONObject(i); val pair = row.getString("symbol")
                     check(pair in pairs && seen.add(pair)) { "Binance returned an unexpected price pair" }
                     val price = BigDecimal(row.getString("price")); require(price.signum() > 0)
-                    bySymbol[pair.removeSuffix("USDT")] = Quote(price, QuoteState.LIVE, clock())
+                    bySymbol[pair.removeSuffix("USDT")] = Quote(price, QuoteState.LIVE, receivedAt)
                 }
-                (pairs.toSet() - seen).forEach { errors += "$it: Binance did not return a quote" }
+                report(pairs.filterNot { it in seen }, "Binance did not return a quote")
             } catch (e: CancellationException) { throw e }
             catch (e: ApiException) {
                 if (e.status == 400 && e.apiCode == -1121 && symbols.size > 1) {
@@ -129,8 +140,8 @@ class BinancePrices(private val http: Http, cached: Map<String, SpotMarket> = em
                     val symbol = symbols.single()
                     listings[symbol + "USDT"] = SpotMarket(false, clock())
                     bySymbol[symbol] = Quote(BigDecimal.ZERO, QuoteState.MISSING, clock())
-                } else errors += "${pairs.joinToString()}: ${e.message}"
-            } catch (e: Exception) { errors += "${pairs.joinToString()}: ${e.message ?: "Price query failed"}" }
+                } else report(pairs, e.message ?: "Price query failed")
+            } catch (e: Exception) { report(pairs, e.message ?: "Price query failed") }
         }
         // Bound URL sizes for portfolios with many verified assets.
         for (batch in live.chunked(50)) fetch(batch)
@@ -143,6 +154,12 @@ class BinancePrices(private val http: Http, cached: Map<String, SpotMarket> = em
             }
             quote?.let { a.id to it }
         }.toMap()
-        PriceBatch(quotes, errors.distinct().takeIf { it.isNotEmpty() }?.joinToString("\n"))
+        val watchQuotes = watch.mapNotNull { coin ->
+            val quote = if (coin == WatchCoin.USDT) Quote(BigDecimal.ONE, QuoteState.LIVE, now) else bySymbol[coin.name]
+            quote?.let { coin to it }
+        }.toMap()
+        fun errorsFor(symbols: Set<String>) =
+            errors.filterKeys { it in symbols }.values.takeIf { it.isNotEmpty() }?.joinToString("\n")
+        PriceBatch(quotes, errorsFor(walletSymbols), watchQuotes, errorsFor(watchSymbols))
     }
 }
