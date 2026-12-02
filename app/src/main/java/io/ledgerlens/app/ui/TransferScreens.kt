@@ -65,7 +65,7 @@ private fun number(n: BigDecimal) = n.stripTrailingZeros().toPlainString()
             Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 IconButton(onClick = { selectedIndex-- }, enabled = !busy && selectedIndex > 0) { Icon(Icons.Outlined.ChevronLeft, s["previousReceive"]) }
                 Text(s["receiveNumber"] + " #" + (selectedIndex + 1), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                IconButton(onClick = { selectedIndex++ }, enabled = !busy && selectedIndex < a.receiveIndex) { Icon(Icons.Outlined.ChevronRight, s["nextReceive"]) }
+                IconButton(onClick = { selectedIndex++ }, enabled = !busy && selectedIndex < a.receiveIndex) { Icon(Icons.Outlined.ChevronRight, s["nextReceive"], modifier = Modifier.padding(end = 8.dp)) }
             }
             Text("m/" + receiving.path, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
             if (onGenerate != null) FilledTonalButton(onClick = onGenerate, enabled = !busy && a.receiveIndex < MAX_RECEIVE_INDEX, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {

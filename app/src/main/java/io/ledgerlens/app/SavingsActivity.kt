@@ -74,14 +74,25 @@ class SavingsActivity : ComponentActivity() {
             pageReady = true
             deliverImport()
         }.apply { addJavascriptInterface(SavingsBridge(), "SavingsApp") }
-        setContentView(web)
-        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(web) { view, insets ->
-            val padding = insets.getInsets(
-                androidx.core.view.WindowInsetsCompat.Type.systemBars() or androidx.core.view.WindowInsetsCompat.Type.ime()
+        androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
+        val content = android.widget.FrameLayout(this).apply {
+            setBackgroundColor(android.graphics.Color.rgb(16, 22, 34))
+            addView(web, android.widget.FrameLayout.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT
+            ))
+        }
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(content) { view, insets ->
+            val safeArea = insets.getInsets(
+                androidx.core.view.WindowInsetsCompat.Type.systemBars() or
+                    androidx.core.view.WindowInsetsCompat.Type.displayCutout() or
+                    androidx.core.view.WindowInsetsCompat.Type.ime()
             )
-            view.setPadding(padding.left, padding.top, padding.right, padding.bottom)
+            view.setPadding(safeArea.left, safeArea.top, safeArea.right, safeArea.bottom)
             insets
         }
+        setContentView(content)
+        androidx.core.view.ViewCompat.requestApplyInsets(content)
         web.loadUrl(SAVINGS_URL)
     }
 

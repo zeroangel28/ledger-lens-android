@@ -88,7 +88,7 @@ private fun historyDate(day: Long) = LocalDate.ofEpochDay(day).format(DateTimeFo
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = { selectedDay = points[selectedIndex - 1].day }, enabled = selectedIndex > 0, modifier = Modifier.size(48.dp)) { Icon(Icons.Outlined.ChevronLeft, s["historyPrevious"]) }
                     Slider(value = selectedIndex.toFloat(), onValueChange = { selectedDay = points[it.roundToInt().coerceIn(points.indices)].day }, valueRange = 0f..points.lastIndex.coerceAtLeast(1).toFloat(), steps = if (points.size <= 32) (points.size - 2).coerceAtLeast(0) else 0, modifier = Modifier.weight(1f).heightIn(min = 48.dp).semantics { contentDescription = s["historySelectDate"]; stateDescription = historyDate(selected.day) + " · " + historyMoney(selected.value) + " USDT" })
-                    IconButton(onClick = { selectedDay = points[selectedIndex + 1].day }, enabled = selectedIndex < points.lastIndex, modifier = Modifier.size(48.dp)) { Icon(Icons.Outlined.ChevronRight, s["historyNext"]) }
+                    IconButton(onClick = { selectedDay = points[selectedIndex + 1].day }, enabled = selectedIndex < points.lastIndex, modifier = Modifier.size(48.dp)) { Icon(Icons.Outlined.ChevronRight, s["historyNext"], modifier = Modifier.padding(end = 8.dp)) }
                 }
                 if (selected.missingPrices > 0) Text(s["historyMissingOnDate"] + " · " + selected.missingPrices, style = MaterialTheme.typography.bodySmall)
                 if (points.any { it.missingPrices > 0 }) Text(s["historyMissing"], style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

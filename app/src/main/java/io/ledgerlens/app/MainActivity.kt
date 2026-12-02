@@ -78,7 +78,7 @@ class MainActivity: ComponentActivity() {
                     onBatterySettings = { openBackgroundSettings(false) }, onBatteryOptimizationSettings = { openBackgroundSettings(true) },
                     onBackgroundTest = { withNotifications(model::scheduleBackgroundTest) },
                     onMarketOpened = model::openMarket, onSavings = openSavings,
-                    homeContent = { modifier: Modifier -> FinanceHome(state, openSavings, modifier) })
+                    homeContent = { modifier: Modifier -> FinanceHome(state, modifier) })
             }
         }
     }

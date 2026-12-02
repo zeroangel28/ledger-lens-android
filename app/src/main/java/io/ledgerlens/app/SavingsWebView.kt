@@ -2,7 +2,6 @@ package io.ledgerlens.app
 
 import android.annotation.SuppressLint
 import android.content.Context
-import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
@@ -11,7 +10,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
@@ -49,7 +47,7 @@ internal fun savingsWebView(context: Context, page: String, onReady: (WebView) -
     }
 
 @Composable
-internal fun FinanceHome(state: PortfolioState, onSavings: () -> Unit, modifier: Modifier) {
+internal fun FinanceHome(state: PortfolioState, modifier: Modifier) {
     val strings = Strings(state.preferences.language)
     val privacy = state.preferences.privacy
     val subtitle = if (state.hasKnownValuation) strings["spot"] else strings["walletEmpty"]
@@ -64,10 +62,7 @@ internal fun FinanceHome(state: PortfolioState, onSavings: () -> Unit, modifier:
         .put("subtitle", subtitle)
         .put("privacy", privacy)
         .put("privacyMessage", strings["homePrivacy"])
-        .put("savings", strings["savings"])
         .toString()
-    val latestPayload by rememberUpdatedState(payload)
-    val openSavings by rememberUpdatedState(onSavings)
     var readyWeb by remember { mutableStateOf<WebView?>(null) }
 
     LifecycleResumeEffect(Unit) {
@@ -81,23 +76,15 @@ internal fun FinanceHome(state: PortfolioState, onSavings: () -> Unit, modifier:
         modifier = modifier,
         factory = { context ->
             savingsWebView(context, HOME_URL) { web ->
-                web.evaluateJavascript("window.updateWalletEstimate($latestPayload)", null)
                 readyWeb = web
             }.apply {
-                addJavascriptInterface(HomeSavingsBridge(this) { openSavings() }, "HomeSavings")
                 loadUrl(HOME_URL)
             }
         },
         onReset = null,
         onRelease = { web ->
             if (readyWeb === web) readyWeb = null
-            web.removeJavascriptInterface("HomeSavings")
             web.destroy()
         }
     )
-}
-
-private class HomeSavingsBridge(private val view: WebView, private val openSavings: () -> Unit) {
-    @JavascriptInterface
-    fun open() { view.post { openSavings() } }
 }

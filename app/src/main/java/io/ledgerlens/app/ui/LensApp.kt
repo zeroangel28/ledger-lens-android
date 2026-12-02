@@ -98,7 +98,7 @@ private fun timestamp(at: Long?) = if (at == null || at == 0L) "—" else Simple
                             Text("Ledger Lens", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f).padding(12.dp))
                             IconButton(onClick = { menuOpen = false }) { Icon(Icons.Outlined.Close, s["close"]) }
                         }
-                        for ((id, key, icon) in destinations) NavigationDrawerItem(
+                        for ((id, key, icon) in destinations.filter { it.first == 0 || it.first == 4 }) NavigationDrawerItem(
                             label = { Text(s[key]) },
                             icon = { Icon(icon, null) },
                             selected = tab == id,
@@ -228,7 +228,7 @@ private fun timestamp(at: Long?) = if (at == null || at == 0L) "—" else Simple
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceVariant) { Text(asset.symbol.take(2), modifier = Modifier.padding(12.dp), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary) }
                 Column(Modifier.weight(1f)) { Text(asset.symbol, style = MaterialTheme.typography.titleMedium); Text(asset.chain.title + if (asset.hidden) " · " + s["hidden"] else "", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                Icon(Icons.Outlined.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Icon(Icons.Outlined.ChevronRight, null, modifier = Modifier.padding(end = 8.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             KeyValue(s["quantity"], if (privacy) "••••" else if (!asset.balanceKnown) s["unknownBalance"] else quantity(asset.quantity))
             Text(s["price"] + " · " + (if (privacy) "••••" else asset.quote?.let { quantity(it.price) } ?: "—"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
