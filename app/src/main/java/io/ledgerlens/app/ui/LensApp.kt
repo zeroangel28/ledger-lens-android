@@ -1,5 +1,6 @@
 package io.ledgerlens.app.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -32,6 +33,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
 import io.ledgerlens.app.ledger.NearbyLedger
 import io.ledgerlens.app.model.*
 import java.math.BigDecimal
@@ -57,7 +59,7 @@ private fun timestamp(at: Long?) = if (at == null || at == 0L) "—" else Simple
     priceAlerts: PriceAlertStatus = PriceAlertStatus(), onPriceAlerts: (PriceAlertSettings) -> Unit = {}, onTestNotification: () -> Unit = {}, onNotificationSettings: () -> Unit = {},
     history: PortfolioHistory = PortfolioHistory(), onHistory: () -> Unit = {}, backgroundHealth: BackgroundHealth = BackgroundHealth(),
     onBatterySettings: () -> Unit = {}, onBatteryOptimizationSettings: () -> Unit = {}, onBackgroundTest: () -> Unit = {},
-    onMarketOpened: () -> Unit = {}, onWatchlist: (Set<WatchCoin>) -> Unit = {}
+    onMarketOpened: () -> Unit = {}, onWatchlist: (Set<WatchCoin>) -> Unit = {}, onSavings: () -> Unit = {}
 ) {
     val s = remember(state.preferences.language) { Strings(state.preferences.language) }
     var tab by rememberSaveable { mutableIntStateOf(0) }
@@ -67,27 +69,69 @@ private fun timestamp(at: Long?) = if (at == null || at == 0L) "—" else Simple
     var remove by remember { mutableStateOf<Account?>(null) }
     var receiving by rememberSaveable { mutableStateOf<String?>(null) }
     var receivingAsset by rememberSaveable { mutableStateOf<String?>(null) }
-    LaunchedEffect(tab) { if (tab == 3) onMarketOpened() }
+    val drawer = rememberDrawerState(DrawerValue.Closed)
+    val scope = rememberCoroutineScope()
+    BackHandler(enabled = drawer.isOpen) { scope.launch { drawer.close() } }
+    val destinations = listOf(
+        Triple(0, "home", Icons.Outlined.Home),
+        Triple(4, "savings", Icons.Outlined.Savings),
+        Triple(5, "overview", Icons.Outlined.AccountBalanceWallet),
+        Triple(1, "accounts", Icons.Outlined.Link),
+        Triple(3, "market", Icons.Outlined.ShowChart),
+        Triple(2, "settings", Icons.Outlined.Settings)
+    )
+    LaunchedEffect(tab) { if (tab == 0 || tab == 3) onMarketOpened() }
     val shown = if (preview) demoState().copy(preferences = state.preferences) else state
-    Scaffold(
-        topBar = { Column {
-            TopAppBar(title = { Column { Text("Ledger Lens", fontWeight = FontWeight.Bold); Text(s["watchOnly"], style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) } }, actions = {
-                IconButton(onClick = { onPreferences(state.preferences.copy(privacy = !state.preferences.privacy)) }) { Icon(if (state.preferences.privacy) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff, s[if (state.preferences.privacy) "reveal" else "private"]) }
-            })
-            if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-        } },
-        bottomBar = { NavigationBar {
-            listOf("overview" to Icons.Outlined.AccountBalanceWallet, "accounts" to Icons.Outlined.Link, "settings" to Icons.Outlined.Settings, "market" to Icons.Outlined.ShowChart).forEachIndexed { index, (key, icon) ->
-                NavigationBarItem(selected = tab == index, onClick = { tab = index }, icon = { Icon(icon, null) }, label = { Text(s[key]) })
+    ModalNavigationDrawer(
+        drawerState = drawer,
+        gesturesEnabled = drawer.isOpen,
+        drawerContent = {
+            ModalDrawerSheet {
+                if (drawer.isOpen || drawer.targetValue == DrawerValue.Open) {
+                    Text("Ledger Lens", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(24.dp))
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        for ((id, key, icon) in destinations) NavigationDrawerItem(
+                            label = { Text(s[key]) },
+                            icon = { Icon(icon, null) },
+                            selected = tab == id,
+                            onClick = {
+                                scope.launch {
+                                    drawer.close()
+                                    if (id == 4) onSavings() else tab = id
+                                }
+                            },
+                            modifier = Modifier.padding(horizontal = 12.dp)
+                        )
+                    }
+                }
             }
-        } }
-    ) { padding ->
-        Box(Modifier.padding(padding).fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-            when (tab) {
-                0 -> Overview(shown, s, preview, { preview = !preview }, { connect = true }, onPrices, { tab = 2 }, { details = it }, Modifier.widthIn(max = 840.dp).fillMaxWidth(), history, onHistory, onRefresh)
-                1 -> Accounts(state, s, { connect = true }, { remove = it }, Modifier.widthIn(max = 840.dp).fillMaxWidth(), onRefresh, { receiving = it.id; receivingAsset = null }, onStatus)
-                3 -> MarketScreen(state, s, onPrices, onWatchlist, Modifier.widthIn(max = 840.dp).fillMaxWidth())
-                else -> Settings(state.preferences, s, onPreferences, Modifier.widthIn(max = 840.dp).fillMaxWidth(), priceAlerts, onPriceAlerts, onTestNotification, onNotificationSettings, backgroundHealth, onBatterySettings, onBatteryOptimizationSettings, onBackgroundTest)
+        }
+    ) {
+        Scaffold(
+            topBar = { Column {
+                TopAppBar(navigationIcon = {
+                    IconButton(onClick = { scope.launch { drawer.open() } }) {
+                        Icon(Icons.Outlined.Menu, s["openMenu"])
+                    }
+                }, title = { Column { Text("Ledger Lens", fontWeight = FontWeight.Bold); Text(s["watchOnly"], style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) } }, actions = {
+                    if (tab != 0) IconButton(onClick = { onPreferences(state.preferences.copy(privacy = !state.preferences.privacy)) }) { Icon(if (state.preferences.privacy) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff, s[if (state.preferences.privacy) "reveal" else "private"]) }
+                })
+                if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            } },
+            bottomBar = { NavigationBar {
+                destinations.filter { it.first != 4 }.forEach { (id, key, icon) ->
+                    NavigationBarItem(selected = tab == id, onClick = { tab = id }, icon = { Icon(icon, null) }, label = { Text(s[key]) })
+                }
+            } }
+        ) { padding ->
+            Box(Modifier.padding(padding).fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                when (tab) {
+                    0 -> MarketScreen(state, s, onPrices, onWatchlist, Modifier.widthIn(max = 840.dp).fillMaxWidth(), rateOnly = true)
+                    5 -> Overview(shown, s, preview, { preview = !preview }, { connect = true }, onPrices, { tab = 2 }, { details = it }, Modifier.widthIn(max = 840.dp).fillMaxWidth(), history, onHistory, onRefresh)
+                    1 -> Accounts(state, s, { connect = true }, { remove = it }, Modifier.widthIn(max = 840.dp).fillMaxWidth(), onRefresh, { receiving = it.id; receivingAsset = null }, onStatus)
+                    3 -> MarketScreen(state, s, onPrices, onWatchlist, Modifier.widthIn(max = 840.dp).fillMaxWidth())
+                    else -> Settings(state.preferences, s, onPreferences, Modifier.widthIn(max = 840.dp).fillMaxWidth(), priceAlerts, onPriceAlerts, onTestNotification, onNotificationSettings, backgroundHealth, onBatterySettings, onBatteryOptimizationSettings, onBackgroundTest)
+                }
             }
         }
     }

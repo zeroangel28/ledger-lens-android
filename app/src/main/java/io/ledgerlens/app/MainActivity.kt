@@ -75,7 +75,8 @@ class MainActivity: ComponentActivity() {
                     history = history, onHistory = model::refreshHistory, backgroundHealth = backgroundHealth,
                     onBatterySettings = { openBackgroundSettings(false) }, onBatteryOptimizationSettings = { openBackgroundSettings(true) },
                     onBackgroundTest = { withNotifications(model::scheduleBackgroundTest) },
-                    onMarketOpened = model::openMarket, onWatchlist = model::updateWatchlist)
+                    onMarketOpened = model::openMarket, onWatchlist = model::updateWatchlist,
+                    onSavings = { startActivity(Intent(this, SavingsActivity::class.java)) })
             }
         }
     }

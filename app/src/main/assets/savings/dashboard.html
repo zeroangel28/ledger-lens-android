@@ -1,0 +1,278 @@
+<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><meta name="viewport" content="width=device-width,initial-scale=1"><title>存錢</title><style>
+:root{color-scheme:dark;--bg:#101622;--panel:#192230;--border:#303e50;--text:#e9eef5;--muted:#a4b3c5;--accent:#72d6bb;--blue:#87b3f8;--red:#ff9299;--gold:#e8c479}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.6 system-ui,'Microsoft JhengHei',sans-serif}main{max-width:1180px;margin:auto;padding:32px 24px 64px}header{display:flex;justify-content:space-between;align-items:start;gap:16px}h1{font-size:30px;letter-spacing:-.04em;margin:5px 0}h2{font-size:19px;margin:0 0 16px}h3{font-size:15px;margin:0 0 10px}p{margin:8px 0}.muted,small{color:var(--muted)}small{font-size:12px}.eyebrow{font-size:11px;letter-spacing:.16em;color:var(--accent);font-weight:700}.actions{display:flex;gap:8px;flex-wrap:wrap}button{font:inherit;color:var(--text);background:#233246;border:1px solid #405168;border-radius:8px;padding:8px 13px;cursor:pointer}button:hover{background:#304359}button.active{background:var(--accent);color:#112921;border-color:var(--accent);font-weight:700}nav{display:flex;gap:8px;border-bottom:1px solid var(--border);padding:18px 0 12px;margin-bottom:20px;flex-wrap:wrap}nav button{border:0;background:transparent;color:var(--muted)}.grid{display:grid;gap:14px;grid-template-columns:repeat(3,minmax(0,1fr))}.two{grid-template-columns:repeat(2,minmax(0,1fr))}.panel,.metric{background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:20px;margin-bottom:16px}.metric{margin:0;min-width:0}.value{font-size:clamp(22px,3vw,30px);font-weight:750;letter-spacing:-.04em;line-height:1.3;margin:8px 0;font-variant-numeric:tabular-nums}.green{color:var(--accent)}.red{color:var(--red)}.amber{color:var(--gold)}.bar{height:8px;border-radius:8px;background:#334255;overflow:hidden;margin:10px 0}.bar span{display:block;height:100%;background:var(--accent);border-radius:8px}.row{display:flex;justify-content:space-between;gap:15px;align-items:baseline;margin:8px 0}.field{display:flex;flex-direction:column;gap:5px;min-width:0}.field label{font-size:13px;color:var(--muted)}input,select{font:inherit;color:var(--text);background:#111a27;border:1px solid #405168;border-radius:8px;padding:9px 10px;width:100%;min-width:0}input:focus,select:focus{outline:2px solid #72d6bb66}input[type=checkbox]{width:18px;height:18px;accent-color:var(--accent);cursor:pointer;flex:none}input[type=month]{min-height:48px}.notice{border-left:3px solid var(--gold);padding:10px 14px;background:#282a29;color:#f1dbab;border-radius:6px;font-size:13px;margin-bottom:16px}.notice.ok{border-color:var(--accent);background:#1c302d;color:#c7e8dc}.section-title{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}.subtable{display:grid;grid-template-columns:minmax(130px,1.3fr) minmax(90px,1fr) minmax(100px,1fr);gap:8px 12px;align-items:center}.subname{display:flex;align-items:center;gap:8px;font-size:14px}.rule{border:0;border-top:1px solid var(--border);margin:18px 0}details{border-top:1px solid var(--border);margin-top:14px;padding-top:12px}summary{cursor:pointer;color:var(--muted);font-weight:600}.scroll{overflow:auto;max-height:670px}table{width:100%;border-collapse:collapse;white-space:nowrap;font-size:13px;font-variant-numeric:tabular-nums}td,th{padding:10px 12px;text-align:right;border-bottom:1px solid var(--border)}th{color:var(--muted);position:sticky;top:0;background:#223044;z-index:2}td:first-child,th:first-child{text-align:left;position:sticky;left:0;background:var(--panel)}th:first-child{z-index:3;background:#223044}td input{width:95px;padding:5px 7px}svg{width:100%;height:auto;display:block}.legend{display:flex;flex-wrap:wrap;gap:18px;font-size:12px;color:var(--muted)}.legend i{width:9px;height:9px;display:inline-block;border-radius:100%;margin-right:5px}.hidden{display:none!important}.split{display:grid;grid-template-columns:1.45fr 1fr;gap:16px}.spaced{margin-top:14px}.pill{color:var(--muted);font-size:12px}.foot{font-size:12px;color:var(--muted);margin-top:16px}@media(max-width:760px){main{padding:20px 12px}header{display:block}.actions{margin-top:12px}.grid,.two,.split{grid-template-columns:1fr 1fr}.split{grid-template-columns:1fr}.panel,.metric{padding:14px}h1{font-size:25px}.subtable{grid-template-columns:minmax(110px,1.15fr) minmax(80px,.9fr) minmax(85px,1fr);gap:8px}.subtable input,.subtable select{padding:7px 5px;font-size:13px}}@media(max-width:430px){.grid{grid-template-columns:1fr}.two{grid-template-columns:1fr 1fr}.value{font-size:24px}}@media print{nav,.actions,button{display:none}.hidden{display:block!important}body{background:white;color:#111}.panel,.metric{break-inside:avoid;background:white;color:#111}.scroll{max-height:none}}
+
+button,input,select,summary{min-height:48px}
+button:focus-visible,summary:focus-visible,.scroll:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+input[aria-invalid=true]{border-color:var(--red)}
+.field-error{color:var(--red);display:block}
+.field-error:empty{display:none}
+.panel,.split>*{min-width:0}
+.subtable input[type=month],.subtable select{margin-block:2px}
+@media(max-width:430px){.subtable{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}.subtable>small{display:none}.subtable .subname{grid-column:1/-1;padding-top:8px;border-top:1px solid var(--border);min-height:48px}.subtable .subname:first-of-type{border-top:0}}
+</style></head><body><main><header><div><button id="back">← 返回 Ledger Lens</button><h1>存錢</h1><div class="muted">個人預算與資產試算</div></div><div class="actions"><button id="export">匯出 CSV</button><button id="backup">備份設定</button><button id="restore">匯入設定</button><button id="reset">重設</button></div></header><p id="storageStatus" class="foot" role="status"></p><nav aria-label="頁面"><button class="active" aria-pressed="true" data-tab="overview">總覽</button><button aria-pressed="false" data-tab="budget">收入與支出</button><button aria-pressed="false" data-tab="assets">資產與目標</button><button aria-pressed="false" data-tab="monthly">逐月明細</button></nav>
+<section id="overview"><div id="warning" class="notice"></div><div class="grid" id="metrics"></div><div class="split spaced"><div class="panel"><h2>資產與負債趨勢</h2><svg id="chart" viewBox="0 0 680 300" aria-label="銀行現金、貸款及淨資產預測" role="img"></svg><div class="legend"><span><i style="background:#72d6bb"></i>銀行現金</span><span><i style="background:#87b3f8"></i>淨資產</span><span><i style="background:#e8c479"></i>貸款本金</span></div></div><div class="panel"><h2>財務里程碑</h2><div id="milestones"></div></div></div><div class="panel"><h2>三帳戶安全金</h2><div class="grid" id="accounts"></div><p class="foot">目前餘額請到「資產與目標」更新；畫面金額不代表實際銀行餘額。</p></div><div class="grid two"><div class="panel"><h2>一般月份預算</h2><div id="normal"></div></div><div class="panel"><h2>期末資產配置</h2><div id="portfolio"></div></div></div></section>
+<section id="budget" class="hidden"><div class="panel"><h2>收入與待補薪</h2><div class="grid" id="incomeFields"></div><div id="incomeNote" class="row muted"></div><p class="foot">只計算一個月欠薪，補發月份未知時不計入銀行現金。已收到的薪資應反映在銀行餘額，不再加一次。</p></div><div class="panel"><h2>生活與家庭支出</h2><div class="grid" id="expenseFields"></div><p class="foot">父母費自設定月份起採用調整後金額。若每月刷卡預算已包含全部生活費，可取消另計；若只包含部分，請在生活費欄填尚未列入的金額。</p></div><div class="panel"><h2>固定支出 checklist</h2><p class="muted">勾選代表納入預算。未填金額按 0 試算。付款頻率下方可設定起始或付款月份，最後付款月份可留空。若已包含在生活費或信用卡預算，請取消勾選。</p><div class="subtable spaced" id="subs"></div><hr class="rule"><div class="row"><strong>每月固定訂閱合計（年度訂閱另計）</strong><strong id="subTotal" class="green"></strong></div><small id="subHint"></small></div><div class="panel"><h2>四個月內待繳欠款</h2><p class="muted">四筆指定月份的帳單，到 2027 年 3 月結束；4 月起不再重複扣除。</p><div class="grid two" id="billFields"></div><div class="row"><strong>四個月欠款合計</strong><strong id="billTotal"></strong></div><hr class="rule"><h3>未來額外刷卡與資金缺口</h3><div class="grid two" id="cardFields"></div><p class="foot">額外刷卡是每月獨立預算，會持續至預測結束；逐月明細可覆寫。若訂閱或生活費已包含於帳單／刷卡，請避免重複計入。2026/11 不再扣除。</p></div></section>
+<section id="assets" class="hidden"><div class="panel"><h2>銀行現金</h2><div class="grid" id="bankFields"></div><p class="foot">請填入目前銀行餘額。</p></div><div class="panel"><h2>現有投資資產</h2><div class="grid" id="assetFields"></div><p class="foot">美元／台幣可雙向修改，匯率為規劃值，非即時報價。</p></div><div class="panel"><h2>貸款與現金安全目標</h2><div class="grid" id="debtFields"></div><p class="foot">請填入目前貸款本金、利率與月付金。按月本息攤還，不假設提前還款。貸款清償後釋放月付金及貸款專款目標。</p></div><div class="panel"><h2>達標後投資計畫</h2><div class="grid" id="investFields"></div><p class="foot">可設定單一每月總預算，再選擇買幣、黃金或全球 ETF。只有既有帳單結清、上月底已達安全線且當月資金充足，才會從結餘投資，不動用預備金。</p><details><summary>進階設定：報酬率及保單資訊</summary><div class="grid spaced" id="advancedFields"></div><p class="foot">未填報酬率以零成長試算，不代表市場預測；不含稅費、交易成本及公積金。請依保單填寫金額性質及滿期日。此處的保單資料僅供記錄，暫不計入淨資產。</p></details></div></section>
+<section id="monthly" class="hidden"><div class="panel"><div class="section-title"><h2>逐月現金流</h2><span class="pill">47 個月 · NT$</span></div><p class="muted">可在額外刷卡欄修改單月預算，空白代表沿用一般月設定。待籌資金獨立顯示，不視為銀行透支。</p><div class="scroll" tabindex="0" role="region" aria-label="逐月現金流"><table><thead><tr><th>月份</th><th>收入</th><th>父母費</th><th>既有帳單</th><th>訂閱</th><th>額外刷卡</th><th>支出合計</th><th>投資</th><th>現金結餘</th><th>銀行現金</th><th>待籌資金</th><th>貸款本金</th><th>淨資產</th></tr></thead><tbody id="rows"></tbody></table></div><details><summary>展開各帳戶及資產明細</summary><div class="scroll" tabindex="0" role="region" aria-label="各帳戶及資產明細"><table><thead><tr><th>月份</th><th>連線</th><th>郵局</th><th>玉山</th><th>加密資產</th><th>黃金</th><th>ETF</th><th>貸款利息</th><th>賣幣補款</th><th>待籌資金</th></tr></thead><tbody id="detailRows"></tbody></table></div></details></div></section><div class="foot">本機離線試算 · 設定保存在目前瀏覽器，建議另存 JSON 備份 · 結果為條件式預測，不保證薪資、投資報酬或帳單支付時間。</div></main>
+<script>
+'use strict';
+const $=id=>document.getElementById(id), key='ledger-lens-savings-v1';
+const months=Array.from({length:47},(_,i)=>{let d=new Date(2026,11+i,1);return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`});
+const defaults={
+ gross:'',net:'',fx:'',backpay:'',paymonth:'none',salaryStart:'',
+ living:'',livingMode:'separate',parentOld:'',parentNew:'',parentChange:'',
+ card:'',billDec:'',billJan:'',billFeb:'',billMar:'',
+ lineBank:'',postBank:'',esunBank:'',cryptoUSD:'',usdFx:'',goldInitial:'',etfInitial:'',
+ loan:'',payment:'',apr:'',insurance:'',loanMonths:'',insuranceMonths:'',reserve:'',
+ reserveMode:'separate',funding:'unfunded',invest:'',investType:'gold',
+ cryptoReturn:'',goldReturn:'',etfReturn:'',policyStart:'',policyMaturity:'',policyReference:'',policyNote:'',targetWorth:''
+};
+const billFieldsByMonth={'2026-12':'billDec','2027-01':'billJan','2027-02':'billFeb','2027-03':'billMar'};
+const subNames=['OpenAI','YouTube Premium（YTP）','YouTube 頻道會員','Spotify','電話費','Claude'];
+const subDefaults=subNames.map((name,i)=>({name,on:true,amount:'',mode:'monthly',month:'',endMonth:''}));
+let s,subs,extras,records=[],storageIssue='';
+const money=v=>(v<0?'−':'')+'$'+Math.round(Math.abs(v)).toLocaleString('zh-TW');
+const num=v=>Number.isFinite(Number(v))?Math.max(0,Number(v)):0;
+const n=id=>num(s[id]);
+const date=v=>v?v.replace('-','/'):'未達標';
+const monthPattern=/^\d{4}-(0[1-9]|1[0-2])$/;
+const minFor=id=>id.endsWith('Return')?-100:0;
+function validNumber(value,id){
+ return (typeof value==='number'||typeof value==='string'&&value.trim()!=='')&&
+  Number.isFinite(Number(value))&&Number(value)>=minFor(id)&&
+  (!(id==='fx'||id==='usdFx')||Number(value)>0);
+}
+const opts=months.map(m=>[m,date(m)]);const configs={incomeFields:[['gross','稅前月薪（CNY）'],['net','預估實領月薪（CNY）'],['fx','人民幣兌台幣匯率','number',null,.01],['backpay','尚欠一個月薪資（CNY）'],['paymonth','預計補發月份','select',[['none','未知／不計入'],...opts]],['salaryStart','正常月薪入帳起始月','select',[['','尚未設定'],...opts,['9999-12','尚無正常薪資']]]],expenseFields:[['living','生活費（CNY／月）'],['livingMode','生活費是否另計','select',[['separate','另計生活費'],['card','已全數包含於刷卡預算']]],['parentOld','父母費・調整前（NT$）'],['parentChange','父母費・調整生效月','month'],['parentNew','父母費・調整後（NT$）']],billFields:[['billDec','2026/12 欠款（NT$）'],['billJan','2027/01 欠款（NT$）'],['billFeb','2027/02 欠款（NT$）'],['billMar','2027/03 欠款（NT$）']],cardFields:[['card','每月額外刷卡（NT$）'],['funding','現金不足時','select',[['unfunded','顯示待籌資金'],['crypto','模擬出售加密資產補款']]]],bankFields:[['lineBank','連線銀行（NT$）'],['postBank','郵局（NT$）'],['esunBank','玉山（NT$）']],assetFields:[['cryptoUSD','虛擬貨幣（USD）','number',null,.01],['cryptoTWD','虛擬貨幣（NT$）'],['usdFx','美元兌台幣匯率','number',null,.01],['goldInitial','現有黃金（NT$）'],['etfInitial','現有 ETF（NT$）']],debtFields:[['loan','貸款剩餘本金（NT$）'],['payment','貸款月付（NT$）'],['apr','貸款年利率（%）','number',null,.01],['insurance','每月保費（NT$）'],['loanMonths','連線貸款準備月數'],['insuranceMonths','郵局保費準備月數'],['reserve','緊急預備金（NT$）'],['reserveMode','預備金計算方式','select',[['separate','預備金另加兩項專款'],['included','預備金包含兩項專款']]]],investFields:[['targetWorth','2030/10 淨資產目標（NT$）'],['invest','達標後每月投資（NT$）'],['investType','投資種類','select',[['gold','黃金'],['etf','全球股票 ETF'],['crypto','虛擬貨幣'],['mix','黃金及 ETF 各半']]]],advancedFields:[['cryptoReturn','加密貨幣假設年報酬率 %','number',null,.1],['goldReturn','黃金假設年報酬率 %','number',null,.1],['etfReturn','ETF 假設年報酬率 %','number',null,.1],['policyStart','保單起始日','date'],['policyMaturity','保單滿期日（待確認）','date'],['policyReference','保單參考金額（性質待確認）'],['policyNote','保單金額性質／備註（待確認）','text']]};
+function decodeBackup(obj){
+ const object=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
+ if(!object(obj)||!object(obj.settings)||!Array.isArray(obj.subs)||!object(obj.extras??{}))throw Error('設定檔格式不符');
+ const data={...obj.settings};
+ if(data.billMar===undefined&&data.billRegular!==undefined)data.billMar=data.billRegular;
+ const settings={...defaults};
+ for(const [id,label,type='number',options] of Object.values(configs).flat()){
+  if(id==='cryptoTWD'||!Object.hasOwn(data,id))continue;
+  const v=data[id];
+  const valid=type==='number'?(v===''||validNumber(v,id)):
+   type==='select'?options.some(([value])=>value===v):
+   type==='month'?typeof v==='string'&&(v===''||monthPattern.test(v)):
+   type==='date'?typeof v==='string'&&(v===''||validDate(v)):
+   typeof v==='string';
+  if(!valid)throw Error(label+'的值無效');
+  settings[id]=type==='number'&&v!==''?Number(v):v;
+ }
+ const subscriptions=subDefaults.map((base,i)=>{
+  const x=obj.subs[i];
+  if(x===undefined)return {...base};
+  if(!object(x))throw Error(base.name+' 設定無效');
+  const item={...base,...x,name:base.name};
+  if(!Object.hasOwn(x,'endMonth')&&item.mode==='monthly')item.month='';
+  if(typeof item.on!=='boolean'||!(item.amount===''||validNumber(item.amount,''))||
+    !['monthly','annual','once'].includes(item.mode)||!(item.month===''||typeof item.month==='string'&&monthPattern.test(item.month))||
+    (item.endMonth!==''&&(typeof item.endMonth!=='string'||!monthPattern.test(item.endMonth)||item.endMonth<item.month)))throw Error(base.name+' 金額或付款期間無效');
+  return item;
+ });
+ const overrides={};
+ for(const [month,value] of Object.entries(obj.extras??{})){
+  if(!months.includes(month)||!validNumber(value,''))throw Error('有無效的額外刷卡覆寫');
+  overrides[month]=Number(value);
+ }
+ return {settings,subs:subscriptions,extras:overrides};
+}
+function validDate(v){
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(v))return false;
+ const d=new Date(v+'T00:00:00Z');
+ return Number.isFinite(d.getTime())&&d.toISOString().slice(0,10)===v;
+}
+function applyBackup({settings,subs:subscriptions,extras:overrides}){
+ s=settings;subs=subscriptions;extras=overrides;
+}
+function fresh(){return {settings:{...defaults},subs:subDefaults.map(x=>({...x})),extras:{}}}
+function loadSettings(){
+ applyBackup(fresh());
+ try{
+  const raw=localStorage.getItem(key);
+  if(raw)applyBackup(decodeBackup(JSON.parse(raw)));
+ }catch{
+  storageIssue='無法讀取已儲存的設定。已保留原紀錄，請先匯入有效備份或明確重設。';
+ }
+}
+function saveSettings(){
+ const status=$('storageStatus');
+ if(storageIssue){status.textContent=storageIssue;return}
+ try{
+  localStorage.setItem(key,JSON.stringify({settings:s,subs,extras}));
+  status.textContent='設定已儲存於本機瀏覽器';
+ }catch{
+  status.textContent='瀏覽器未能儲存設定。請立即匯出 JSON 備份。';
+ }
+}
+function showValidation(el,message){
+ let note=el.nextElementSibling;
+ if(!note?.classList.contains('field-error')){
+  note=document.createElement('small');note.className='field-error';
+  note.id=el.id+'-error';note.setAttribute('role','alert');el.after(note);
+  el.setAttribute('aria-describedby',note.id);
+ }
+ note.textContent=message;
+ el.setAttribute('aria-invalid',String(Boolean(message)));
+}
+function cryptoTwdField(){
+ return s.cryptoUSD===''||!n('usdFx')?'':Number((n('cryptoUSD')*n('usdFx')).toFixed(2));
+}
+function setup(){for(let [group,fields] of Object.entries(configs)){let host=$(group);host.replaceChildren();for(let [id,label,type='number',options,step=1] of fields){let wrap=document.createElement('div');wrap.className='field';let l=document.createElement('label');l.htmlFor=id;l.textContent=label;let el=document.createElement(type==='select'?'select':'input');el.id=id;if(type==='select'){for(let [v,t] of options)el.add(new Option(t,v))}else{el.type=type;if(type==='number'){el.step='any';el.min=minFor(id)}}el.value=id==='cryptoTWD'?cryptoTwdField():s[id];el.addEventListener('input',()=>{
+ let error='';
+ if(type==='number'&&(el.validity.badInput||el.value!==''&&!validNumber(el.value,id)))error=id.endsWith('Return')?'請輸入不低於 −100% 的有限數字。':(id==='fx'||id==='usdFx')?'請輸入大於零的有限匯率。':'請輸入非負的有限金額。';
+ if(type==='month'&&el.value&&!monthPattern.test(el.value))error='請選擇有效月份。';
+ if(type==='date'&&el.value&&!validDate(el.value))error='請選擇有效日期。';
+ if(type==='number'||type==='month'||type==='date')showValidation(el,error);
+ if(error)return;
+ if(id==='cryptoTWD'){
+ if(el.value!==''&&!n('usdFx')){showValidation(el,'請先輸入美元匯率。');return}
+ s.cryptoUSD=el.value===''?'':num(el.value)/n('usdFx');
+ $('cryptoUSD').value=s.cryptoUSD;
+ }else{
+ s[id]=type==='number'&&el.value!==''?Number(el.value):el.value;
+ if(id==='cryptoUSD'||id==='usdFx')$('cryptoTWD').value=cryptoTwdField();
+ }render()});wrap.append(l,el);host.append(wrap)}}
+let host=$('subs');host.replaceChildren();for(let t of ['納入支出','金額（NT$）','付款頻率']){let x=document.createElement('small');x.textContent=t;host.append(x)}subs.forEach((sub,i)=>{let l=document.createElement('label');l.className='subname';let c=document.createElement('input');c.type='checkbox';c.checked=sub.on;c.addEventListener('change',()=>{sub.on=c.checked;render()});l.append(c,document.createTextNode(subNames[i]));let a=document.createElement('input');a.type='number';a.min=0;a.step='any';a.id='subscription-amount-'+i;a.placeholder='金額待填（NT$）';a.value=sub.amount;a.setAttribute('aria-label',subNames[i]+' 金額');a.addEventListener('input',()=>{const error=a.validity.badInput||a.value!==''&&!validNumber(a.value,'')?'請輸入非負的有限金額。':'';showValidation(a,error);if(!error){sub.amount=a.value;render()}});let wrap=document.createElement('div');let f=document.createElement('select');f.setAttribute('aria-label',subNames[i]+' 付款頻率');for(let [v,t] of [['monthly','每月'],['annual','每年'],['once','單次']])f.add(new Option(t,v));f.value=sub.mode;let m=document.createElement('input');m.type='month';m.value=sub.month;m.setAttribute('aria-label',subNames[i]+' 付款月份');m.id='subscription-month-'+i;
+let end=document.createElement('input');end.type='month';end.id='subscription-end-'+i;end.value=sub.endMonth;end.title='最後付款月份（可空白）';m.title='起始或付款月份';
+const sync=()=>{m.setAttribute('aria-label',subNames[i]+' 起始或付款月份');end.setAttribute('aria-label',subNames[i]+' 最後付款月份（可空白）');end.hidden=sub.mode==='once'};
+f.addEventListener('change',()=>{sub.mode=f.value;sync();render()});
+function changePeriod(el){
+ const first=m.value,last=end.value;
+ const error=first&&!monthPattern.test(first)||last&&(!monthPattern.test(last)||first&&last<first)?'請輸入有效期間，結束月份不得早於開始月份。':'';
+ for(const field of [m,end])showValidation(field,field===el?error:'');
+ if(!error){sub.month=first;sub.endMonth=last;render()}
+}
+m.addEventListener('change',()=>changePeriod(m));end.addEventListener('change',()=>changePeriod(end));
+sync();wrap.append(f,m,end);const amountWrap=document.createElement('div');amountWrap.append(a);host.append(l,amountWrap,wrap)});}
+function subCost(m,subs){
+ return subs.reduce((total,x)=>{
+  if(!x.on||m<x.month||x.mode!=='once'&&x.endMonth&&m>x.endMonth)return total;
+  const due=x.mode==='monthly'||Boolean(x.month)&&(x.mode==='once'&&m===x.month||x.mode==='annual'&&m.slice(5)===x.month.slice(5));
+  return total+(due?num(x.amount):0);
+ },0);
+}
+function livingCost(settings){return settings.livingMode==='card'?0:num(settings.living)*num(settings.fx)}
+
+function loanReserve(debt,payment,rate,months){
+ if(!debt||!payment||!months)return 0;
+ if(!rate)return Math.min(debt,payment*months);
+ if(payment<=debt*rate)return payment*months;
+ const logGrowth=Math.log1p(rate);
+ const payoffMonth=Math.ceil(Math.log1p(debt*rate/(payment-debt*rate))/logGrowth);
+ if(payoffMonth>months)return payment*months;
+ const fullMonths=Math.max(0,payoffMonth-1);
+ const remaining=debt+(debt-payment/rate)*Math.expm1(fullMonths*logGrowth);
+ return fullMonths*payment+Math.min(payment,Math.max(0,remaining*(1+rate)));
+}
+function goals(debt,s){
+ const loan=loanReserve(debt,num(s.payment),num(s.apr)/1200,num(s.loanMonths));
+ const post=num(s.insurance)*num(s.insuranceMonths);
+ const free=s.reserveMode==='included'?Math.max(0,num(s.reserve)-loan-post):num(s.reserve);
+ return {loan,post,free,total:loan+post+free};
+}
+function simulate(s,subs,extras){
+ const n=id=>num(s[id]);
+ const bank={line:n('lineBank'),post:n('postBank'),esun:n('esunBank')};
+ let debt=n('loan'),crypto=n('cryptoUSD')*n('usdFx'),gold=n('goldInitial'),etf=n('etfInitial');
+ let unfunded=0,hit='',firstInvest='',million='',both='',maxGap=0;
+ const records=[];
+ const growth=id=>(1+Number(s[id])/100)**(1/12);
+ const initial=goals(debt,s);
+ let ready=bank.line>=initial.loan&&bank.post>=initial.post&&bank.esun>=initial.free;
+ const take=(account,amount)=>{
+  const paid=Math.min(bank[account],amount);
+  bank[account]-=paid;
+  return amount-paid;
+ };
+ for(const m of months){
+  crypto*=growth('cryptoReturn');gold*=growth('goldReturn');etf*=growth('etfReturn');
+  const salary=s.salaryStart&&m>=s.salaryStart?n('net')*n('fx'):0;
+  const arrears=m===s.paymonth?n('backpay')*n('fx'):0;
+  const income=salary+arrears;
+  const parents=!s.parentChange||m<s.parentChange?n('parentOld'):n('parentNew');
+  const bill=n(billFieldsByMonth[m]);
+  const card=extras[m]??n('card');
+  const subscription=subCost(m,subs);
+  const interest=debt*n('apr')/1200;
+  const payment=Math.min(n('payment'),debt+interest);
+  const insurance=n('insurance');
+  const general=livingCost(s)+parents+bill+card+subscription;
+  const expenses=general+insurance+payment;
+  // The loan schedule assumes on-time payments. Unfunded obligations are tracked separately.
+  debt=Math.max(0,debt+interest-payment);
+  bank.esun+=income;
+  let need=take('line',payment)+take('post',insurance)+general+unfunded;
+  for(const account of ['esun','post','line'])need=take(account,need);
+  const sold=s.funding==='crypto'?Math.min(crypto,need):0;
+  crypto-=sold;
+  unfunded=need-sold;
+  maxGap=Math.max(maxGap,unfunded);
+
+  if(!debt){bank.esun+=bank.line;bank.line=0}
+  const g=goals(debt,s);
+  for(const [account,target] of [['line',g.loan],['post',g.post]]){
+   const transfer=Math.min(bank.esun,Math.max(0,target-bank[account]));
+   bank[account]+=transfer;bank.esun-=transfer;
+  }
+  const buffered=bank.line+1e-6>=g.loan&&bank.post+1e-6>=g.post;
+  const funded=buffered&&bank.esun+1e-6>=g.free&&unfunded<1e-6;
+  if(buffered&&!both)both=m;
+  if(funded&&!hit)hit=m;
+  const hasFutureBills=Object.entries(billFieldsByMonth).some(([month,id])=>month>m&&n(id)>0);
+  let invest=0;
+  if(ready&&funded&&!hasFutureBills){
+   invest=Math.min(n('invest'),Math.max(0,bank.esun-g.free),Math.max(0,salary-expenses));
+   bank.esun-=invest;
+   if(s.investType==='gold')gold+=invest;
+   else if(s.investType==='etf')etf+=invest;
+   else if(s.investType==='crypto')crypto+=invest;
+   else{gold+=invest/2;etf+=invest/2}
+   if(invest>0&&!firstInvest)firstInvest=m;
+  }
+  ready=funded;
+  const cash=bank.line+bank.post+bank.esun;
+  const worth=cash+crypto+gold+etf-debt-unfunded;
+  if(s.targetWorth!==''&&worth>=n('targetWorth')&&!million)million=m;
+  records.push({m,income,salary,arrears,parents,bill,subscription,card,expenses,invest,
+   delta:income-expenses-invest,cash,unfunded,debt,worth,...bank,crypto,gold,etf,interest,sold});
+ }
+ return {initial,hit,both,firstInvest,million,maxGap,records,end:records.at(-1)};
+}
+const line=(k,v,cls='')=>`<div class="row"><span>${k}</span><strong class="${cls}">${v}</strong></div>`, color=v=>v<0?'red':'green';
+function draw(r){let data=records,vals=data.flatMap(x=>[x.cash,x.worth,x.debt]),lo=Math.min(0,...vals),hi=Math.max(1,n('targetWorth'),...vals);let margin=(hi-lo)*.07;lo-=margin;hi+=margin;const X=i=>57+i*608/(data.length-1),Y=v=>254-(v-lo)*230/(hi-lo);let out='';for(let i=0;i<=4;i++){let v=lo+(hi-lo)*i/4,y=Y(v);out+=`<line x1="57" x2="665" y1="${y}" y2="${y}" stroke="#354356" stroke-dasharray="3 5"/><text x="50" y="${y+4}" text-anchor="end" font-size="11" fill="#a4b3c5">${Math.round(v/1e4)}萬</text>`}for(let i of [0,12,24,36,46])out+=`<text x="${X(i)}" y="278" text-anchor="${i===0?'start':i===46?'end':'middle'}" font-size="11" fill="#a4b3c5">${date(data[i].m)}</text>`;for(let [k,c] of [['cash','#72d6bb'],['worth','#87b3f8'],['debt','#e8c479']])out+=`<path d="${data.map((v,i)=>`${i?'L':'M'}${X(i).toFixed(2)},${Y(v[k]).toFixed(2)}`).join(' ')}" fill="none" stroke="${c}" stroke-width="3" stroke-linejoin="round"/>`;$('chart').innerHTML=out}
+function render(){let r=simulate(s,subs,extras),e=r.end,cash=n('lineBank')+n('postBank')+n('esunBank'),worth=cash+n('cryptoUSD')*n('usdFx')+n('goldInitial')+n('etfInitial')-n('loan'),unknown=subs.filter(x=>x.on&&String(x.amount).trim()==='').length,monthlySubs=subs.reduce((a,x)=>a+(x.on&&x.mode==='monthly'?num(x.amount):0),0),normal=n('net')*n('fx')-livingCost(s)-n('parentNew')-n('payment')-n('insurance')-n('card')-monthlySubs;
+records=r.records;
+const hasAmounts=Object.keys(defaults).some(id=>defaults[id]===''&&typeof s[id]==='number')||
+ subs.some(x=>x.amount!=='')||Object.keys(extras).length>0;
+for(const el of $('overview').children) if(el.id!=='warning')el.classList.toggle('hidden',!hasAmounts);
+const monthlyMoney=v=>hasAmounts?money(v):'—';
+$('monthly').querySelector('details').classList.toggle('hidden',!hasAmounts);
+$('monthly').querySelector('.muted').textContent=hasAmounts
+ ?'可在額外刷卡欄修改單月預算，空白代表沿用一般月設定。待籌資金不視為銀行透支。'
+ :'可直接填寫單月額外刷卡，或先到其他頁填寫收入、支出與資產。';
+$('export').disabled=!hasAmounts;
+$('warning').className='notice '+(!r.maxGap&&!unknown?'ok':'');$('warning').textContent=(unknown?`有 ${unknown} 項訂閱尚未填金額，預測可能高估儲蓄。 `:'')+(r.maxGap>0?`預測最高待籌資金 ${money(r.maxGap)}；需確認資金來源。 `:'')+'未填的金額不納入試算，欠薪僅在指定補發月份入帳。';
+if(!hasAmounts)$('warning').textContent='尚無財務資料。請到「收入與支出」或「資產與目標」填寫。';
+$('metrics').innerHTML=[['目前銀行現金',money(cash),'依手動填寫的餘額',''],['目前已知淨資產',money(worth),'不含待收薪資及保單',color(worth)],['期末預估淨資產',money(e.worth),s.targetWorth===''?'請先設定淨資產目標':e.worth>=n('targetWorth')?'達到目標':`距目標 ${money(n('targetWorth')-e.worth)}`,s.targetWorth!==''&&e.worth>=n('targetWorth')?'green':'amber']].map(([a,b,c,d])=>`<div class="metric"><small>${a}</small><div class="value ${d}">${b}</div><small>${c}</small></div>`).join('');
+$('accounts').innerHTML=[['連線 · 貸款',n('lineBank'),r.initial.loan],['郵局 · 保費',n('postBank'),r.initial.post],['玉山 · 預備金',n('esunBank'),r.initial.free]].map(([a,b,c])=>`<div class="metric"><small>${a}</small><div class="value">${money(b)}</div><div class="bar"><span style="width:${c?Math.min(100,b/c*100):100}%"></span></div><small>目標 ${money(c)} · 還差 ${money(Math.max(0,c-b))}</small></div>`).join('');
+$('milestones').innerHTML=line('兩項專款存足',date(r.both))+line('完整現金目標',money(r.initial.total))+line('現金安全線達標',date(r.hit),'green')+line('開始每月投資',n('invest')?date(r.firstInvest):'暫未安排')+line('淨資產首次達標',s.targetWorth===''?'未設定目標':date(r.million))+line('剩餘貸款（2030/10）',money(e.debt))+line('待收薪資',money(n('backpay')*n('fx')))+'<p class="foot">未達標或資金不足時不新增投資。貸款餘額假設按期繳納；若出現待籌資金，所有後續預測均以缺口獲得補足為條件，非實際餘額或核准透支。</p>';
+$('normal').innerHTML=`<small>${date(s.parentChange>'2027-04'?s.parentChange:'2027-04')} 起 · 四筆欠款結束後 · 貸款未清償</small>`+line('實領薪水',money(n('net')*n('fx')))+line('另計生活費',money(livingCost(s)))+line('父母費',money(n('parentNew')))+line('貸款＋保費',money(n('payment')+n('insurance')))+line('額外刷卡（四個月欠款已結束）',money(n('card')))+line('每月固定訂閱',money(monthlySubs))+'<hr class="rule">'+line('可分配結餘',money(normal),color(normal))+line('達標後投資預算',money(n('invest')))+line('計畫投資後現金結餘',money(normal-n('invest')),color(normal-n('invest')))+'<small>未含單次及年度訂閱；實際投資受現金安全線限制。</small>';
+let portfolio=[['銀行現金',e.cash,'#72d6bb'],['虛擬貨幣',e.crypto,'#87b3f8'],['黃金',e.gold,'#e8c479'],['ETF',e.etf,'#b9a5ee']],total=portfolio.reduce((a,x)=>a+x[1],0);$('portfolio').innerHTML=`<div style="display:flex;height:12px;overflow:hidden;border-radius:8px;background:#334255">${portfolio.map(([a,b,c])=>`<div style="width:${total?b/total*100:0}%;background:${c}"></div>`).join('')}</div>`+portfolio.map(([a,b,c])=>line(a,money(b)+' · '+(total?100*b/total:0).toFixed(1)+'%')).join('')+line('減：貸款與待籌資金',money(e.debt+e.unfunded))+line('淨資產',money(e.worth),color(e.worth));
+$('billTotal').textContent=money(Object.values(billFieldsByMonth).reduce((sum,id)=>sum+n(id),0));$('incomeNote').textContent=`一般月薪 ${s.net===''||s.fx===''?'—':money(n('net')*n('fx'))}｜待補發 ${s.backpay===''||s.fx===''?'—':money(n('backpay')*n('fx'))}`;$('subTotal').textContent=money(monthlySubs);$('subHint').textContent=unknown?`${unknown} 項尚未輸入金額；YTP 與 YouTube 頻道會員若為同一筆請取消其一。`:'請確認訂閱費未含在其他帳單。';
+$('rows').innerHTML=records.map(x=>`<tr><td>${date(x.m)}</td><td>${monthlyMoney(x.income)}</td><td>${monthlyMoney(x.parents)}</td><td>${monthlyMoney(x.bill)}</td><td>${monthlyMoney(x.subscription)}</td><td><input data-month="${x.m}" id="extra-${x.m}" type="number" min="0" step="any" placeholder="${s.card}" value="${extras[x.m]===undefined?'':num(extras[x.m])}" aria-label="${x.m} 額外刷卡"></td><td>${monthlyMoney(x.expenses)}</td><td>${monthlyMoney(x.invest)}</td><td class="${color(x.delta)}">${monthlyMoney(x.delta)}</td><td>${monthlyMoney(x.cash)}</td><td class="${x.unfunded?'red':''}">${monthlyMoney(x.unfunded)}</td><td>${monthlyMoney(x.debt)}</td><td class="${color(x.worth)}">${monthlyMoney(x.worth)}</td></tr>`).join('');$('rows').querySelectorAll('input').forEach(el=>el.addEventListener('change',()=>{const error=el.validity.badInput||el.value!==''&&!validNumber(el.value,'')?'請輸入非負的有限金額。':'';if(error){showValidation(el,error);return}if(el.value==='')delete extras[el.dataset.month];else extras[el.dataset.month]=Number(el.value);render()}));$('detailRows').innerHTML=records.map(x=>`<tr><td>${date(x.m)}</td>${['line','post','esun','crypto','gold','etf','interest','sold','unfunded'].map(k=>`<td>${money(x[k])}</td>`).join('')}</tr>`).join('');draw(r);saveSettings()}
+for(let b of document.querySelectorAll('[data-tab]'))b.onclick=()=>{for(let el of document.querySelectorAll('[data-tab]')){el.classList.toggle('active',el===b);el.setAttribute('aria-pressed',String(el===b));$(el.dataset.tab).classList.toggle('hidden',el!==b)}};
+function download(name,content,mime){
+ SavingsApp.requestExport(mime==='application/json'?'json':'csv',content);
+}
+$('back').onclick=()=>SavingsApp.close();
+$('export').onclick=()=>{let keys=['m','income','salary','arrears','parents','bill','subscription','card','expenses','invest','delta','cash','unfunded','debt','worth','line','post','esun','crypto','gold','etf','interest','sold'];let head=['月份','收入','正常月薪','補薪','父母費','既有帳單','訂閱','額外刷卡','支出','投資','結餘','現金','待籌資金','貸款','淨資產','連線','郵局','玉山','虛擬貨幣','黃金','ETF','利息','賣幣補款'];download('finance_monthly_v5.csv','\ufeff'+[head.join(','),...records.map(x=>keys.map(k=>typeof x[k]==='number'?x[k].toFixed(2):x[k]).join(','))].join('\r\n'),'text/csv;charset=utf-8')};$('backup').onclick=()=>download('finance_settings_v5.json',JSON.stringify({settings:s,subs,extras},null,2),'application/json');$('restore').onclick=()=>SavingsApp.requestImport();
+$('reset').onclick=()=>SavingsApp.requestReset();
+window.importSavingsBackup=text=>{
+ try{applyBackup(decodeBackup(JSON.parse(text)));storageIssue='';setup();render()}
+ catch(error){$('storageStatus').textContent='無法匯入，現有設定已保留。'+error.message}
+};
+window.resetSavings=()=>{applyBackup(fresh());storageIssue='';setup();render()};
+loadSettings();setup();render();
+</script></body></html>

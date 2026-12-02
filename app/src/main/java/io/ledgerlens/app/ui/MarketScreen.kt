@@ -23,7 +23,8 @@ fun MarketScreen(
     strings: Strings,
     onRefresh: () -> Unit,
     onWatchlist: (Set<WatchCoin>) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    rateOnly: Boolean = false
 ) {
     var draft by remember { mutableStateOf<Set<WatchCoin>?>(null) }
 
@@ -53,14 +54,14 @@ fun MarketScreen(
         state.watchPriceError?.let { error ->
             item { Text(strings["priceError"] + "\n" + strings.explain(error), color = MaterialTheme.colorScheme.error) }
         }
-        item {
+        if (!rateOnly) item {
             Text(strings["watchlist"], style = MaterialTheme.typography.titleLarge)
             FilledTonalButton(onClick = { draft = state.watchlist }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                 Text(strings["editWatchlist"])
             }
             if (state.watchlist.isEmpty()) Text(strings["watchlistEmpty"], style = MaterialTheme.typography.bodyMedium)
         }
-        items(WatchCoin.entries.filter { it in state.watchlist }, key = { it.name }) { coin ->
+        items(WatchCoin.entries.filter { !rateOnly && it in state.watchlist }, key = { it.name }) { coin ->
             val quote = state.watchQuotes[coin]
             OutlinedCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {

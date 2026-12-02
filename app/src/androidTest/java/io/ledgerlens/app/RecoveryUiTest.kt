@@ -16,6 +16,22 @@ import java.math.BigDecimal
 
 class RecoveryUiTest {
     @get:Rule val compose = createComposeRule()
+    @Test fun homeShowsAdaNightAndDrawerOpensSavings() {
+        var opened = false
+        compose.setContent {
+            LensTheme("dark") {
+                LensApp(PortfolioState(), emptyList(), null, {}, {}, {}, {}, {},
+                    { _, _, _ -> }, {}, {}, {}, {}, onSavings = { opened = true })
+            }
+        }
+        compose.onNodeWithText("ADA／NIGHT 參考匯率").assertIsDisplayed()
+        compose.onNodeWithText("自選資產").assertDoesNotExist()
+        compose.onNodeWithText("存錢").assertDoesNotExist()
+        compose.onNodeWithContentDescription("開啟側邊選單").performClick()
+        compose.onNodeWithText("存錢").assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals(true, opened) }
+    }
+
     private fun scrollToText(text: String, substring: Boolean = false): SemanticsNodeInteraction {
         compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(text, substring = substring))
         return compose.onAllNodesWithText(text, substring = substring).onFirst()
@@ -35,6 +51,7 @@ class RecoveryUiTest {
             ada.id to AccountSnapshot(listOf(known), at = now, lastAttemptAt = now)
         ), Preferences(theme = "dark", hideZeroBalance = true, hideZeroValue = true), updatedAt = now)
         compose.setContent { LensTheme("dark") { LensApp(state, emptyList(), null, {}, {}, {}, {}, {}, { _, _, _ -> }, {}, {}, {}, {}) } }
+        compose.onNodeWithText("資產").performClick()
         scrollToText("單價（USDT） · 0.15").assertIsDisplayed()
         compose.onNodeWithText("餘額尚未取得").assertIsDisplayed()
         capture("recovery-prices.png")
@@ -64,6 +81,7 @@ class RecoveryUiTest {
         val asset = nativePlaceholder(account).copy(quantity = BigDecimal.ONE, balanceKnown = true)
         val state = PortfolioState(listOf(account), mapOf(account.id to AccountSnapshot(listOf(asset))))
         compose.setContent { LensTheme("system") { LensApp(state, emptyList(), null, {}, {}, {}, {}, {}, { _, _, _ -> }, {}, {}, {}, {}) } }
+        compose.onNodeWithText("資產").performClick()
         compose.onNodeWithText("—").assertIsDisplayed()
         compose.onNodeWithText("0.00").assertDoesNotExist()
         scrollToText("單價（USDT） · —").assertIsDisplayed()
@@ -73,6 +91,7 @@ class RecoveryUiTest {
         val state = PortfolioState(listOf(account), mapOf(account.id to AccountSnapshot(listOf(nativePlaceholder(account)))))
         var balances = 0; var prices = 0
         compose.setContent { LensTheme("light") { LensApp(state, emptyList(), null, { balances++ }, {}, {}, {}, {}, { _, _, _ -> }, {}, {}, {}, {}, onPrices = { prices++ }) } }
+        compose.onNodeWithText("資產").performClick()
         scrollToText("更新持倉餘額").performClick().performClick()
         scrollToText("更新價格 · 前景每 30 秒").performClick()
         compose.runOnIdle { assertEquals(2, balances); assertEquals(1, prices) }

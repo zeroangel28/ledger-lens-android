@@ -17,6 +17,9 @@ class Strings(private val language: String) {
     }
     companion object {
         private val rows = mapOf(
+            "home" to listOf("首頁", "首页", "Home"),
+            "savings" to listOf("存錢", "存钱", "Savings"),
+            "openMenu" to listOf("開啟側邊選單", "打开侧边菜单", "Open side menu"),
             "market" to listOf("報價", "报价", "Market"),
             "watchlist" to listOf("自選資產", "自选资产", "Watchlist"),
             "editWatchlist" to listOf("新增／移除資產", "添加／移除资产", "Edit watchlist"),

@@ -8,6 +8,7 @@ import org.junit.Test
 class UiSmokeTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
     @Test fun emptyPortfolioCanPreviewAndSwitchLanguages() {
+        compose.onNodeWithText("資產").performClick()
         compose.onNodeWithText("從你的 Ledger 開始").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("預覽介面").performScrollTo().performClick()
         compose.onNodeWithText("示範資料 · 不代表真實持倉或即時價格").assertExists()
