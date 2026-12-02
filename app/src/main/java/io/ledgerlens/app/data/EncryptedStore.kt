@@ -53,7 +53,7 @@ class EncryptedStore(context: Context) {
             val markets = JSONObject()
             s.spotMarkets.forEach { (pair, market) -> markets.put(pair, JSONObject().put("tradable", market.tradable).put("checkedAt", market.checkedAt)) }
             val transfers = JSONArray(s.transfers.map { t -> JSONObject().put("txid", t.txid).put("accountId", t.accountId).put("chain", t.chain.name).put("symbol", t.symbol).put("recipient", t.recipient).put("amount", t.amount).put("status", t.status.name).put("createdAt", t.createdAt).put("balanceUpdateAttempted", t.balanceUpdateAttempted).put("error", t.error) })
-            return JSONObject().put("schema", 1).put("accounts", accounts).put("preferences", prefs).put("snapshots", snapshots).put("updated", s.updatedAt).put("spotMarkets", markets).put("transfers", transfers)
+            return JSONObject().put("schema", 1).put("accounts", accounts).put("preferences", prefs).put("snapshots", snapshots).put("updated", s.updatedAt).put("spotMarkets", markets).put("transfers", transfers).put("watchlist", JSONArray(s.watchlist.map { it.name }))
         }
         fun decode(root: JSONObject): PortfolioState {
             require(root.getInt("schema") == 1)
@@ -74,7 +74,11 @@ class EncryptedStore(context: Context) {
                 val t = rows.getJSONObject(index)
                 TransferRecord(t.getString("txid"), t.getString("accountId"), Chain.valueOf(t.getString("chain")), t.getString("symbol"), t.getString("recipient"), t.getString("amount"), TransferStatus.valueOf(t.getString("status")), t.getLong("createdAt"), t.optBoolean("balanceUpdateAttempted"), t.optString("error").takeIf { it.isNotBlank() })
             } }.orEmpty()
-            return PortfolioState(accounts, snapshots, preferences, updatedAt = if (root.isNull("updated")) null else root.getLong("updated"), spotMarkets = markets, transfers = transfers)
+            val watchlist = root.optJSONArray("watchlist")?.let { rows ->
+                val names = (0 until rows.length()).map { rows.optString(it) }.toSet()
+                WatchCoin.entries.filter { it.name in names }.toSet()
+            }.orEmpty()
+            return PortfolioState(accounts, snapshots, preferences, updatedAt = if (root.isNull("updated")) null else root.getLong("updated"), spotMarkets = markets, transfers = transfers, watchlist = watchlist)
         }
     }
 }

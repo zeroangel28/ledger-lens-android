@@ -17,6 +17,15 @@ class Strings(private val language: String) {
     }
     companion object {
         private val rows = mapOf(
+            "market" to listOf("報價", "报价", "Market"),
+            "watchlist" to listOf("自選資產", "自选资产", "Watchlist"),
+            "editWatchlist" to listOf("新增／移除資產", "添加／移除资产", "Edit watchlist"),
+            "watchlistEmpty" to listOf("選擇要追蹤的幣種，無需連接 Ledger。", "选择要追踪的币种，无需连接 Ledger。", "Choose coins to follow without connecting a Ledger."),
+            "adaNightRate" to listOf("ADA／NIGHT 參考匯率", "ADA／NIGHT 参考汇率", "ADA / NIGHT reference rate"),
+            "adaNightBasis" to listOf("以 Binance 現貨 USDT 報價換算，未計手續費及滑價。", "以 Binance 现货 USDT 报价换算，未计手续费及滑点。", "Calculated from Binance Spot USDT prices, before fees and slippage."),
+            "adaNightUnavailable" to listOf("等待兩個幣種的最新報價", "等待两个币种的最新报价", "Waiting for current quotes for both coins"),
+            "marketRefresh" to listOf("更新報價", "更新报价", "Refresh quotes"),
+            "watchlistDone" to listOf("儲存", "保存", "Save"),
             "overview" to listOf("資產", "资产", "Portfolio"),
             "accounts" to listOf("帳戶", "账户", "Accounts"),
             "settings" to listOf("設定", "设置", "Settings"),
