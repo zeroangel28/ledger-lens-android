@@ -14,6 +14,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.ledgerlens.app.ui.*
 import com.journeyapps.barcodescanner.ScanContract
@@ -62,6 +63,7 @@ class MainActivity: ComponentActivity() {
             val priceAlerts by model.priceAlerts.collectAsStateWithLifecycle()
             val history by model.history.collectAsStateWithLifecycle()
             val backgroundHealth by model.backgroundHealth.collectAsStateWithLifecycle()
+            val openSavings = { startActivity(Intent(this, SavingsActivity::class.java)) }
             LensTheme(state.preferences.theme) {
                 LensApp(state, devices, connection, model::refresh, model::connectUsb, {
                     val permissions = if (Build.VERSION.SDK_INT >= 31) arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT) else arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
@@ -75,8 +77,8 @@ class MainActivity: ComponentActivity() {
                     history = history, onHistory = model::refreshHistory, backgroundHealth = backgroundHealth,
                     onBatterySettings = { openBackgroundSettings(false) }, onBatteryOptimizationSettings = { openBackgroundSettings(true) },
                     onBackgroundTest = { withNotifications(model::scheduleBackgroundTest) },
-                    onMarketOpened = model::openMarket, onWatchlist = model::updateWatchlist,
-                    onSavings = { startActivity(Intent(this, SavingsActivity::class.java)) })
+                    onMarketOpened = model::openMarket, onSavings = openSavings,
+                    homeContent = { modifier: Modifier -> FinanceHome(state, openSavings, modifier) })
             }
         }
     }

@@ -17,6 +17,11 @@ class Strings(private val language: String) {
     }
     companion object {
         private val rows = mapOf(
+            "holdings" to listOf("持有資產", "持有资产", "Holdings"),
+            "walletEstimate" to listOf("錢包總估值", "钱包总估值", "Wallet estimate"),
+            "walletPartial" to listOf("部分錢包估值", "部分钱包估值", "Partial wallet estimate"),
+            "walletEmpty" to listOf("尚無錢包估值", "暂无钱包估值", "Wallet estimate unavailable"),
+            "homePrivacy" to listOf("隱私模式已隱藏財務資料", "隐私模式已隐藏财务数据", "Finance figures hidden in privacy mode"),
             "home" to listOf("首頁", "首页", "Home"),
             "savings" to listOf("存錢", "存钱", "Savings"),
             "openMenu" to listOf("開啟側邊選單", "打开侧边菜单", "Open side menu"),

@@ -138,7 +138,7 @@ class PortfolioViewModel(app: Application): AndroidViewModel(app) {
         try {
             val current = mutableState.value
             val assets = current.assets
-            val watch = if (marketOpened) current.watchlist + setOf(WatchCoin.ADA, WatchCoin.NIGHT) else emptySet()
+            val watch = if (marketOpened) setOf(WatchCoin.ADA, WatchCoin.NIGHT) else emptySet()
             if (assets.isEmpty() && watch.isEmpty()) return
             mutableState.update { it.copy(priceBusy = true) }
             val batch = prices.prices(assets, watch)

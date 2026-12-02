@@ -1,14 +1,10 @@
 package io.ledgerlens.app
 
-import android.annotation.SuppressLint
 import android.app.AlertDialog
 import android.content.Intent
 import android.os.Bundle
 import android.webkit.JavascriptInterface
-import android.webkit.WebResourceRequest
-import android.webkit.WebResourceResponse
 import android.webkit.WebView
-import android.webkit.WebViewClient
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
@@ -72,34 +68,12 @@ class SavingsActivity : ComponentActivity() {
         }
     }
 
-    @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        web = WebView(this).apply {
-            settings.javaScriptEnabled = true
-            settings.domStorageEnabled = true
-            settings.allowFileAccess = false
-            settings.allowContentAccess = false
-            settings.javaScriptCanOpenWindowsAutomatically = false
-            webViewClient = object : WebViewClient() {
-                override fun onPageFinished(view: WebView, url: String) {
-                    if (url == SAVINGS_URL) {
-                        pageReady = true
-                        deliverImport()
-                    }
-                }
-
-                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = true
-
-                override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse {
-                    if (request.url.toString() == SAVINGS_URL && request.isForMainFrame && request.method == "GET") {
-                        return WebResourceResponse("text/html", "UTF-8", assets.open("savings/dashboard.html"))
-                    }
-                    return WebResourceResponse("text/plain", "UTF-8", 404, "Not Found", emptyMap(), null)
-                }
-            }
-            addJavascriptInterface(SavingsBridge(), "SavingsApp")
-        }
+        web = savingsWebView(this, SAVINGS_URL) {
+            pageReady = true
+            deliverImport()
+        }.apply { addJavascriptInterface(SavingsBridge(), "SavingsApp") }
         setContentView(web)
         androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(web) { view, insets ->
             val padding = insets.getInsets(
@@ -168,7 +142,6 @@ class SavingsActivity : ComponentActivity() {
 
     companion object {
         private const val MAX_BYTES = 512 * 1024
-        private const val SAVINGS_URL = "https://appassets.androidplatform.net/savings/dashboard.html"
     }
 }
 

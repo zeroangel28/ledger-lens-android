@@ -9,7 +9,19 @@ input[aria-invalid=true]{border-color:var(--red)}
 .panel,.split>*{min-width:0}
 .subtable input[type=month],.subtable select{margin-block:2px}
 @media(max-width:430px){.subtable{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}.subtable>small{display:none}.subtable .subname{grid-column:1/-1;padding-top:8px;border-top:1px solid var(--border);min-height:48px}.subtable .subname:first-of-type{border-top:0}}
-</style></head><body><main><header><div><button id="back">← 返回 Ledger Lens</button><h1>存錢</h1><div class="muted">個人預算與資產試算</div></div><div class="actions"><button id="export">匯出 CSV</button><button id="backup">備份設定</button><button id="restore">匯入設定</button><button id="reset">重設</button></div></header><p id="storageStatus" class="foot" role="status"></p><nav aria-label="頁面"><button class="active" aria-pressed="true" data-tab="overview">總覽</button><button aria-pressed="false" data-tab="budget">收入與支出</button><button aria-pressed="false" data-tab="assets">資產與目標</button><button aria-pressed="false" data-tab="monthly">逐月明細</button></nav>
+.home-view main{padding:16px 16px 36px}
+.home-view header,.home-view nav,.home-view #storageStatus{display:none}
+.home-wallet{background:#20352f;border-color:#3c6255;margin-bottom:20px}
+.home-wallet .value{letter-spacing:-.02em;overflow-wrap:anywhere}
+.home-heading{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px}
+.home-heading h1{font-size:22px;letter-spacing:0}
+.home-view #chart{min-height:132px}
+.home-view .split{gap:0 16px}
+</style></head><body><main><section id="homeWallet" class="hidden" aria-label="錢包與財務總覽">
+<div class="metric home-wallet"><small id="walletTitle">錢包總估值</small><div class="value" id="walletAmount">—</div><small id="walletSubtitle"></small></div>
+<div class="home-heading"><h1>財務總覽</h1><button id="editSavings">存錢</button></div>
+<p id="privateOverview" class="notice hidden"></p>
+</section><header><div><button id="back">← 返回 Ledger Lens</button><h1>存錢</h1><div class="muted">個人預算與資產試算</div></div><div class="actions"><button id="export">匯出 CSV</button><button id="backup">備份設定</button><button id="restore">匯入設定</button><button id="reset">重設</button></div></header><p id="storageStatus" class="foot" role="status"></p><nav aria-label="頁面"><button class="active" aria-pressed="true" data-tab="overview">總覽</button><button aria-pressed="false" data-tab="budget">收入與支出</button><button aria-pressed="false" data-tab="assets">資產與目標</button><button aria-pressed="false" data-tab="monthly">逐月明細</button></nav>
 <section id="overview"><div id="warning" class="notice"></div><div class="grid" id="metrics"></div><div class="split spaced"><div class="panel"><h2>資產與負債趨勢</h2><svg id="chart" viewBox="0 0 680 300" aria-label="銀行現金、貸款及淨資產預測" role="img"></svg><div class="legend"><span><i style="background:#72d6bb"></i>銀行現金</span><span><i style="background:#87b3f8"></i>淨資產</span><span><i style="background:#e8c479"></i>貸款本金</span></div></div><div class="panel"><h2>財務里程碑</h2><div id="milestones"></div></div></div><div class="panel"><h2>三帳戶安全金</h2><div class="grid" id="accounts"></div><p class="foot">目前餘額請到「資產與目標」更新；畫面金額不代表實際銀行餘額。</p></div><div class="grid two"><div class="panel"><h2>一般月份預算</h2><div id="normal"></div></div><div class="panel"><h2>期末資產配置</h2><div id="portfolio"></div></div></div></section>
 <section id="budget" class="hidden"><div class="panel"><h2>收入與待補薪</h2><div class="grid" id="incomeFields"></div><div id="incomeNote" class="row muted"></div><p class="foot">只計算一個月欠薪，補發月份未知時不計入銀行現金。已收到的薪資應反映在銀行餘額，不再加一次。</p></div><div class="panel"><h2>生活與家庭支出</h2><div class="grid" id="expenseFields"></div><p class="foot">父母費自設定月份起採用調整後金額。若每月刷卡預算已包含全部生活費，可取消另計；若只包含部分，請在生活費欄填尚未列入的金額。</p></div><div class="panel"><h2>固定支出 checklist</h2><p class="muted">勾選代表納入預算。未填金額按 0 試算。付款頻率下方可設定起始或付款月份，最後付款月份可留空。若已包含在生活費或信用卡預算，請取消勾選。</p><div class="subtable spaced" id="subs"></div><hr class="rule"><div class="row"><strong>每月固定訂閱合計（年度訂閱另計）</strong><strong id="subTotal" class="green"></strong></div><small id="subHint"></small></div><div class="panel"><h2>四個月內待繳欠款</h2><p class="muted">四筆指定月份的帳單，到 2027 年 3 月結束；4 月起不再重複扣除。</p><div class="grid two" id="billFields"></div><div class="row"><strong>四個月欠款合計</strong><strong id="billTotal"></strong></div><hr class="rule"><h3>未來額外刷卡與資金缺口</h3><div class="grid two" id="cardFields"></div><p class="foot">額外刷卡是每月獨立預算，會持續至預測結束；逐月明細可覆寫。若訂閱或生活費已包含於帳單／刷卡，請避免重複計入。2026/11 不再扣除。</p></div></section>
 <section id="assets" class="hidden"><div class="panel"><h2>銀行現金</h2><div class="grid" id="bankFields"></div><p class="foot">請填入目前銀行餘額。</p></div><div class="panel"><h2>現有投資資產</h2><div class="grid" id="assetFields"></div><p class="foot">美元／台幣可雙向修改，匯率為規劃值，非即時報價。</p></div><div class="panel"><h2>貸款與現金安全目標</h2><div class="grid" id="debtFields"></div><p class="foot">請填入目前貸款本金、利率與月付金。按月本息攤還，不假設提前還款。貸款清償後釋放月付金及貸款專款目標。</p></div><div class="panel"><h2>達標後投資計畫</h2><div class="grid" id="investFields"></div><p class="foot">可設定單一每月總預算，再選擇買幣、黃金或全球 ETF。只有既有帳單結清、上月底已達安全線且當月資金充足，才會從結餘投資，不動用預備金。</p><details><summary>進階設定：報酬率及保單資訊</summary><div class="grid spaced" id="advancedFields"></div><p class="foot">未填報酬率以零成長試算，不代表市場預測；不含稅費、交易成本及公積金。請依保單填寫金額性質及滿期日。此處的保單資料僅供記錄，暫不計入淨資產。</p></details></div></section>
@@ -17,6 +29,7 @@ input[aria-invalid=true]{border-color:var(--red)}
 <script>
 'use strict';
 const $=id=>document.getElementById(id), key='ledger-lens-savings-v1';
+const homeView=typeof location!=='undefined'&&new URLSearchParams(location.search).get('view')==='home';
 const months=Array.from({length:47},(_,i)=>{let d=new Date(2026,11+i,1);return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`});
 const defaults={
  gross:'',net:'',fx:'',backpay:'',paymonth:'none',salaryStart:'',
@@ -97,6 +110,7 @@ function loadSettings(){
  }
 }
 function saveSettings(){
+ if(homeView)return;
  const status=$('storageStatus');
  if(storageIssue){status.textContent=storageIssue;return}
  try{
@@ -246,7 +260,7 @@ function render(){let r=simulate(s,subs,extras),e=r.end,cash=n('lineBank')+n('po
 records=r.records;
 const hasAmounts=Object.keys(defaults).some(id=>defaults[id]===''&&typeof s[id]==='number')||
  subs.some(x=>x.amount!=='')||Object.keys(extras).length>0;
-for(const el of $('overview').children) if(el.id!=='warning')el.classList.toggle('hidden',!hasAmounts);
+for(const el of $('overview').children) if(el.id!=='warning')el.classList.toggle('hidden',!hasAmounts&&!homeView);
 const monthlyMoney=v=>hasAmounts?money(v):'—';
 $('monthly').querySelector('details').classList.toggle('hidden',!hasAmounts);
 $('monthly').querySelector('.muted').textContent=hasAmounts
@@ -261,7 +275,16 @@ $('milestones').innerHTML=line('兩項專款存足',date(r.both))+line('完整�
 $('normal').innerHTML=`<small>${date(s.parentChange>'2027-04'?s.parentChange:'2027-04')} 起 · 四筆欠款結束後 · 貸款未清償</small>`+line('實領薪水',money(n('net')*n('fx')))+line('另計生活費',money(livingCost(s)))+line('父母費',money(n('parentNew')))+line('貸款＋保費',money(n('payment')+n('insurance')))+line('額外刷卡（四個月欠款已結束）',money(n('card')))+line('每月固定訂閱',money(monthlySubs))+'<hr class="rule">'+line('可分配結餘',money(normal),color(normal))+line('達標後投資預算',money(n('invest')))+line('計畫投資後現金結餘',money(normal-n('invest')),color(normal-n('invest')))+'<small>未含單次及年度訂閱；實際投資受現金安全線限制。</small>';
 let portfolio=[['銀行現金',e.cash,'#72d6bb'],['虛擬貨幣',e.crypto,'#87b3f8'],['黃金',e.gold,'#e8c479'],['ETF',e.etf,'#b9a5ee']],total=portfolio.reduce((a,x)=>a+x[1],0);$('portfolio').innerHTML=`<div style="display:flex;height:12px;overflow:hidden;border-radius:8px;background:#334255">${portfolio.map(([a,b,c])=>`<div style="width:${total?b/total*100:0}%;background:${c}"></div>`).join('')}</div>`+portfolio.map(([a,b,c])=>line(a,money(b)+' · '+(total?100*b/total:0).toFixed(1)+'%')).join('')+line('減：貸款與待籌資金',money(e.debt+e.unfunded))+line('淨資產',money(e.worth),color(e.worth));
 $('billTotal').textContent=money(Object.values(billFieldsByMonth).reduce((sum,id)=>sum+n(id),0));$('incomeNote').textContent=`一般月薪 ${s.net===''||s.fx===''?'—':money(n('net')*n('fx'))}｜待補發 ${s.backpay===''||s.fx===''?'—':money(n('backpay')*n('fx'))}`;$('subTotal').textContent=money(monthlySubs);$('subHint').textContent=unknown?`${unknown} 項尚未輸入金額；YTP 與 YouTube 頻道會員若為同一筆請取消其一。`:'請確認訂閱費未含在其他帳單。';
-$('rows').innerHTML=records.map(x=>`<tr><td>${date(x.m)}</td><td>${monthlyMoney(x.income)}</td><td>${monthlyMoney(x.parents)}</td><td>${monthlyMoney(x.bill)}</td><td>${monthlyMoney(x.subscription)}</td><td><input data-month="${x.m}" id="extra-${x.m}" type="number" min="0" step="any" placeholder="${s.card}" value="${extras[x.m]===undefined?'':num(extras[x.m])}" aria-label="${x.m} 額外刷卡"></td><td>${monthlyMoney(x.expenses)}</td><td>${monthlyMoney(x.invest)}</td><td class="${color(x.delta)}">${monthlyMoney(x.delta)}</td><td>${monthlyMoney(x.cash)}</td><td class="${x.unfunded?'red':''}">${monthlyMoney(x.unfunded)}</td><td>${monthlyMoney(x.debt)}</td><td class="${color(x.worth)}">${monthlyMoney(x.worth)}</td></tr>`).join('');$('rows').querySelectorAll('input').forEach(el=>el.addEventListener('change',()=>{const error=el.validity.badInput||el.value!==''&&!validNumber(el.value,'')?'請輸入非負的有限金額。':'';if(error){showValidation(el,error);return}if(el.value==='')delete extras[el.dataset.month];else extras[el.dataset.month]=Number(el.value);render()}));$('detailRows').innerHTML=records.map(x=>`<tr><td>${date(x.m)}</td>${['line','post','esun','crypto','gold','etf','interest','sold','unfunded'].map(k=>`<td>${money(x[k])}</td>`).join('')}</tr>`).join('');draw(r);saveSettings()}
+$('rows').innerHTML=records.map(x=>`<tr><td>${date(x.m)}</td><td>${monthlyMoney(x.income)}</td><td>${monthlyMoney(x.parents)}</td><td>${monthlyMoney(x.bill)}</td><td>${monthlyMoney(x.subscription)}</td><td><input data-month="${x.m}" id="extra-${x.m}" type="number" min="0" step="any" placeholder="${s.card}" value="${extras[x.m]===undefined?'':num(extras[x.m])}" aria-label="${x.m} 額外刷卡"></td><td>${monthlyMoney(x.expenses)}</td><td>${monthlyMoney(x.invest)}</td><td class="${color(x.delta)}">${monthlyMoney(x.delta)}</td><td>${monthlyMoney(x.cash)}</td><td class="${x.unfunded?'red':''}">${monthlyMoney(x.unfunded)}</td><td>${monthlyMoney(x.debt)}</td><td class="${color(x.worth)}">${monthlyMoney(x.worth)}</td></tr>`).join('');$('rows').querySelectorAll('input').forEach(el=>el.addEventListener('change',()=>{const error=el.validity.badInput||el.value!==''&&!validNumber(el.value,'')?'請輸入非負的有限金額。':'';if(error){showValidation(el,error);return}if(el.value==='')delete extras[el.dataset.month];else extras[el.dataset.month]=Number(el.value);render()}));$('detailRows').innerHTML=records.map(x=>`<tr><td>${date(x.m)}</td>${['line','post','esun','crypto','gold','etf','interest','sold','unfunded'].map(k=>`<td>${money(x[k])}</td>`).join('')}</tr>`).join('');draw(r);
+if(homeView&&!hasAmounts){
+ for(const el of $('overview').querySelectorAll('.value,.row strong'))el.textContent='—';
+ for(const el of $('accounts').querySelectorAll('.bar span'))el.style.width='0%';
+ for(const el of $('accounts').querySelectorAll('.metric small:last-child'))el.textContent='尚未設定目標';
+ for(const el of $('metrics').querySelectorAll('.metric small:last-child'))el.textContent='尚未填寫資料';
+ $('chart').innerHTML='<text x="340" y="150" text-anchor="middle" font-size="25" fill="#a4b3c5">填寫存錢資料後顯示趨勢</text>';
+ $('portfolio').firstElementChild.replaceChildren();
+}
+saveSettings()}
 for(let b of document.querySelectorAll('[data-tab]'))b.onclick=()=>{for(let el of document.querySelectorAll('[data-tab]')){el.classList.toggle('active',el===b);el.setAttribute('aria-pressed',String(el===b));$(el.dataset.tab).classList.toggle('hidden',el!==b)}};
 function download(name,content,mime){
  SavingsApp.requestExport(mime==='application/json'?'json':'csv',content);
@@ -275,4 +298,20 @@ window.importSavingsBackup=text=>{
 };
 window.resetSavings=()=>{applyBackup(fresh());storageIssue='';setup();render()};
 loadSettings();setup();render();
+if(homeView){
+ document.body.classList.add('home-view');
+ $('homeWallet').classList.remove('hidden');
+ $('overview').classList.add('hidden');
+ $('editSavings').onclick=()=>HomeSavings.open();
+ window.updateWalletEstimate=data=>{
+  $('walletTitle').textContent=data.title;
+  $('walletAmount').textContent=data.amount;
+  $('walletSubtitle').textContent=data.subtitle;
+  $('editSavings').textContent=data.savings;
+  $('overview').classList.toggle('hidden',data.privacy);
+  $('privateOverview').classList.toggle('hidden',!data.privacy);
+  $('privateOverview').textContent=data.privacyMessage;
+ };
+ window.refreshSavingsPreview=()=>{storageIssue='';loadSettings();render()};
+}
 </script></body></html>

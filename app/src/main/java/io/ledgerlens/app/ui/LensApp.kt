@@ -1,6 +1,8 @@
 package io.ledgerlens.app.ui
 
-import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -33,7 +35,6 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.launch
 import io.ledgerlens.app.ledger.NearbyLedger
 import io.ledgerlens.app.model.*
 import java.math.BigDecimal
@@ -59,7 +60,8 @@ private fun timestamp(at: Long?) = if (at == null || at == 0L) "—" else Simple
     priceAlerts: PriceAlertStatus = PriceAlertStatus(), onPriceAlerts: (PriceAlertSettings) -> Unit = {}, onTestNotification: () -> Unit = {}, onNotificationSettings: () -> Unit = {},
     history: PortfolioHistory = PortfolioHistory(), onHistory: () -> Unit = {}, backgroundHealth: BackgroundHealth = BackgroundHealth(),
     onBatterySettings: () -> Unit = {}, onBatteryOptimizationSettings: () -> Unit = {}, onBackgroundTest: () -> Unit = {},
-    onMarketOpened: () -> Unit = {}, onWatchlist: (Set<WatchCoin>) -> Unit = {}, onSavings: () -> Unit = {}
+    onMarketOpened: () -> Unit = {}, onSavings: () -> Unit = {},
+    homeContent: @Composable (Modifier) -> Unit = { Text("Ledger Lens", modifier = it.padding(24.dp)) }
 ) {
     val s = remember(state.preferences.language) { Strings(state.preferences.language) }
     var tab by rememberSaveable { mutableIntStateOf(0) }
@@ -69,52 +71,61 @@ private fun timestamp(at: Long?) = if (at == null || at == 0L) "—" else Simple
     var remove by remember { mutableStateOf<Account?>(null) }
     var receiving by rememberSaveable { mutableStateOf<String?>(null) }
     var receivingAsset by rememberSaveable { mutableStateOf<String?>(null) }
-    val drawer = rememberDrawerState(DrawerValue.Closed)
-    val scope = rememberCoroutineScope()
-    BackHandler(enabled = drawer.isOpen) { scope.launch { drawer.close() } }
+    var menuOpen by rememberSaveable { mutableStateOf(false) }
+    var historyOpen by rememberSaveable { mutableStateOf(false) }
     val destinations = listOf(
         Triple(0, "home", Icons.Outlined.Home),
         Triple(4, "savings", Icons.Outlined.Savings),
-        Triple(5, "overview", Icons.Outlined.AccountBalanceWallet),
+        Triple(5, "holdings", Icons.Outlined.AccountBalanceWallet),
         Triple(1, "accounts", Icons.Outlined.Link),
-        Triple(3, "market", Icons.Outlined.ShowChart),
         Triple(2, "settings", Icons.Outlined.Settings)
     )
-    LaunchedEffect(tab) { if (tab == 0 || tab == 3) onMarketOpened() }
+    LaunchedEffect(tab) {
+        if (tab == 3) tab = 0
+        if (tab == 5) onMarketOpened()
+    }
     val shown = if (preview) demoState().copy(preferences = state.preferences) else state
-    ModalNavigationDrawer(
-        drawerState = drawer,
-        gesturesEnabled = drawer.isOpen,
-        drawerContent = {
-            ModalDrawerSheet {
-                if (drawer.isOpen || drawer.targetValue == DrawerValue.Open) {
-                    Text("Ledger Lens", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(24.dp))
-                    Column(Modifier.verticalScroll(rememberScrollState())) {
+    if (menuOpen) {
+        Dialog(onDismissRequest = { menuOpen = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            Row(Modifier.fillMaxSize()) {
+                Surface(
+                    Modifier.widthIn(max = 360.dp).fillMaxWidth(0.82f).fillMaxHeight(),
+                    shape = RoundedCornerShape(topEnd = 24.dp, bottomEnd = 24.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainer
+                ) {
+                    Column(Modifier.verticalScroll(rememberScrollState()).padding(12.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Ledger Lens", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f).padding(12.dp))
+                            IconButton(onClick = { menuOpen = false }) { Icon(Icons.Outlined.Close, s["close"]) }
+                        }
                         for ((id, key, icon) in destinations) NavigationDrawerItem(
                             label = { Text(s[key]) },
                             icon = { Icon(icon, null) },
                             selected = tab == id,
                             onClick = {
-                                scope.launch {
-                                    drawer.close()
-                                    if (id == 4) onSavings() else tab = id
-                                }
-                            },
-                            modifier = Modifier.padding(horizontal = 12.dp)
+                                menuOpen = false
+                                if (id == 4) onSavings() else tab = id
+                            }
                         )
                     }
                 }
+                Box(Modifier.weight(1f).fillMaxHeight().clickable(onClickLabel = s["close"]) { menuOpen = false })
             }
         }
-    ) {
+    }
         Scaffold(
             topBar = { Column {
                 TopAppBar(navigationIcon = {
-                    IconButton(onClick = { scope.launch { drawer.open() } }) {
+                    IconButton(onClick = { menuOpen = true }) {
                         Icon(Icons.Outlined.Menu, s["openMenu"])
                     }
                 }, title = { Column { Text("Ledger Lens", fontWeight = FontWeight.Bold); Text(s["watchOnly"], style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) } }, actions = {
-                    if (tab != 0) IconButton(onClick = { onPreferences(state.preferences.copy(privacy = !state.preferences.privacy)) }) { Icon(if (state.preferences.privacy) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff, s[if (state.preferences.privacy) "reveal" else "private"]) }
+                    if (tab == 0 && state.accounts.isNotEmpty()) {
+                        IconButton(onClick = { historyOpen = true; onHistory() }) {
+                            Icon(Icons.Outlined.ShowChart, s["historyTitle"])
+                        }
+                    }
+                    IconButton(onClick = { onPreferences(state.preferences.copy(privacy = !state.preferences.privacy)) }) { Icon(if (state.preferences.privacy) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff, s[if (state.preferences.privacy) "reveal" else "private"]) }
                 })
                 if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             } },
@@ -126,13 +137,16 @@ private fun timestamp(at: Long?) = if (at == null || at == 0L) "—" else Simple
         ) { padding ->
             Box(Modifier.padding(padding).fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                 when (tab) {
-                    0 -> MarketScreen(state, s, onPrices, onWatchlist, Modifier.widthIn(max = 840.dp).fillMaxWidth(), rateOnly = true)
-                    5 -> Overview(shown, s, preview, { preview = !preview }, { connect = true }, onPrices, { tab = 2 }, { details = it }, Modifier.widthIn(max = 840.dp).fillMaxWidth(), history, onHistory, onRefresh)
+                    0, 3 -> homeContent(Modifier.fillMaxSize())
+                    5 -> Overview(shown, s, preview, { preview = !preview }, { connect = true }, onPrices, { tab = 2 }, { details = it }, Modifier.widthIn(max = 840.dp).fillMaxWidth(), onRefresh)
                     1 -> Accounts(state, s, { connect = true }, { remove = it }, Modifier.widthIn(max = 840.dp).fillMaxWidth(), onRefresh, { receiving = it.id; receivingAsset = null }, onStatus)
-                    3 -> MarketScreen(state, s, onPrices, onWatchlist, Modifier.widthIn(max = 840.dp).fillMaxWidth())
                     else -> Settings(state.preferences, s, onPreferences, Modifier.widthIn(max = 840.dp).fillMaxWidth(), priceAlerts, onPriceAlerts, onTestNotification, onNotificationSettings, backgroundHealth, onBatterySettings, onBatteryOptimizationSettings, onBackgroundTest)
                 }
             }
+        }
+    if (historyOpen) ModalBottomSheet(onDismissRequest = { historyOpen = false }) {
+        Column(Modifier.padding(16.dp).verticalScroll(rememberScrollState())) {
+            HistoryChartCard(history, state.preferences.privacy, s, onHistory)
         }
     }
     if (connect) ModalBottomSheet(onDismissRequest = { if (!state.busy) connect = false }) {
@@ -143,7 +157,6 @@ private fun timestamp(at: Long?) = if (at == null || at == 0L) "—" else Simple
             Text(asset.name, style = MaterialTheme.typography.headlineSmall)
             KeyValue(s["quantity"], if (state.preferences.privacy) "••••" else if (!asset.balanceKnown) s["unknownBalance"] else quantity(asset.quantity))
             KeyValue(s["price"], if (state.preferences.privacy) "••••" else asset.quote?.let { quantity(it.price) } ?: "—")
-            KeyValue(s["value"], if (state.preferences.privacy) "••••" else if (!asset.balanceKnown || asset.quote == null) "—" else money(asset.value))
             KeyValue(s["priceTime"], timestamp(asset.quote?.at))
             Text(s[when(asset.quote?.state) { QuoteState.LIVE -> "live"; QuoteState.STALE -> "stale"; QuoteState.MISSING -> "missing"; null -> "unpriced" }], color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(s["contract"], style = MaterialTheme.typography.labelLarge)
@@ -166,32 +179,23 @@ private fun timestamp(at: Long?) = if (at == null || at == 0L) "—" else Simple
     state.message?.let { message -> AlertDialog(onDismissRequest = onDismiss, title = { Text("Ledger Lens") }, text = { Text(s.explain(message)) }, confirmButton = { TextButton(onClick = onDismiss) { Text(s["close"]) } }) }
 }
 
-@Composable private fun Overview(state: PortfolioState, s: Strings, preview: Boolean, onPreview: () -> Unit, onConnect: () -> Unit, onRefresh: () -> Unit, onFilter: () -> Unit, onAsset: (Asset) -> Unit, modifier: Modifier, history: PortfolioHistory = PortfolioHistory(), onHistory: () -> Unit = {}, onHoldings: () -> Unit = {}) {
+@Composable private fun Overview(state: PortfolioState, s: Strings, preview: Boolean, onPreview: () -> Unit, onConnect: () -> Unit, onRefresh: () -> Unit, onFilter: () -> Unit, onAsset: (Asset) -> Unit, modifier: Modifier, onHoldings: () -> Unit = {}) {
     var chain by rememberSaveable { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()
     LaunchedEffect(preview) { listState.scrollToItem(0) }
-    LaunchedEffect(preview, state.assets) { if (!preview) onHistory() }
     val assets = state.visible.filter { chain == null || it.chain.name == chain }
     LazyColumn(modifier, state = listState, contentPadding = PaddingValues(24.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
         if (preview) item { Notice(s["demoNotice"], Icons.Outlined.Info); TextButton(onClick = onPreview) { Text(s["exitDemo"]) } }
-        item {
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer), shape = RoundedCornerShape(24.dp)) {
-                Column(Modifier.padding(24.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) { Icon(Icons.Outlined.Shield, null, Modifier.size(20.dp)); Text(s[if (state.valuationComplete) "total" else "knownSubtotal"], style = MaterialTheme.typography.labelLarge) }
-                    Text(if (state.preferences.privacy) "••••••" else if (state.accounts.isNotEmpty() && !state.hasKnownValuation) "—" else money(state.total), style = MaterialTheme.typography.headlineLarge)
-                    Text(s["spot"], style = MaterialTheme.typography.bodyMedium)
-                    HorizontalDivider(color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.2f))
-                    Text(if (state.updatedAt == null) s["never"] else s["updated"] + " · " + timestamp(state.updatedAt), style = MaterialTheme.typography.bodySmall)
-                }
-            }
+        if (!preview) item { AdaNightCard(state, s) }
+        if (!preview && state.accounts.isEmpty()) item {
+            TextButton(onClick = onRefresh, enabled = !state.priceBusy) { Text(s["marketRefresh"]) }
         }
-        if (!preview && state.accounts.isNotEmpty()) item { HistoryChartCard(history, state.preferences.privacy, s, onHistory) }
         if (!preview && state.accounts.isNotEmpty()) item {
             FilledTonalButton(onClick = onRefresh, enabled = !state.priceBusy, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Icon(Icons.Outlined.Refresh, null); Spacer(Modifier.width(8.dp)); Text(s[if (state.priceBusy) "updating" else "refreshPrices"]) }
             OutlinedButton(onClick = onHoldings, enabled = !state.busy, modifier = Modifier.fillMaxWidth().padding(top = 8.dp).heightIn(min = 52.dp)) { Text(s["refreshHoldings"]) }
         }
         if (state.priceError != null) item { Notice(s["priceError"] + "\n" + s.explain(state.priceError), Icons.Outlined.CloudOff) }
-        if (!state.valuationComplete) item { Notice(s["partial"], Icons.Outlined.Info) }
+        if (state.watchPriceError != null && !preview) item { Notice(s["priceError"] + "\n" + s.explain(state.watchPriceError), Icons.Outlined.CloudOff) }
         if (state.accounts.isEmpty()) item {
             Column(Modifier.fillMaxWidth().padding(vertical = 24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(20.dp)) {
                 Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceVariant) { Icon(Icons.Outlined.Hub, null, Modifier.padding(24.dp).size(48.dp), tint = MaterialTheme.colorScheme.primary) }
@@ -212,7 +216,7 @@ private fun timestamp(at: Long?) = if (at == null || at == 0L) "—" else Simple
                 }
             }
             if (assets.isEmpty()) item { Text(s["hiddenEmpty"], color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            items(assets.sortedByDescending { it.value }, key = { it.id }) { a -> AssetCard(a, state.preferences.privacy, s) { onAsset(a) } }
+            items(assets.sortedBy { it.symbol }, key = { it.id }) { a -> AssetCard(a, state.preferences.privacy, s) { onAsset(a) } }
         }
         item { Text(s["security"], style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant); Spacer(Modifier.height(16.dp)) }
     }
@@ -226,10 +230,7 @@ private fun timestamp(at: Long?) = if (at == null || at == 0L) "—" else Simple
                 Column(Modifier.weight(1f)) { Text(asset.symbol, style = MaterialTheme.typography.titleMedium); Text(asset.chain.title + if (asset.hidden) " · " + s["hidden"] else "", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 Icon(Icons.Outlined.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(if (privacy) "••••" else if (!asset.balanceKnown) s["unknownBalance"] else quantity(asset.quantity), modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                Text(if (privacy) "•••• USDT" else if (!asset.balanceKnown || asset.quote == null) "— USDT" else money(asset.value) + " USDT", modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, textAlign = androidx.compose.ui.text.style.TextAlign.End)
-            }
+            KeyValue(s["quantity"], if (privacy) "••••" else if (!asset.balanceKnown) s["unknownBalance"] else quantity(asset.quantity))
             Text(s["price"] + " · " + (if (privacy) "••••" else asset.quote?.let { quantity(it.price) } ?: "—"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (asset.quote?.state != QuoteState.LIVE) Text(s[when(asset.quote?.state) { QuoteState.MISSING -> "missing"; QuoteState.STALE -> "stale"; else -> "unpriced" }], style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
