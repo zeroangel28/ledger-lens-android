@@ -26,9 +26,9 @@ input[type=month]::-webkit-calendar-picker-indicator,input[type=date]::-webkit-c
 <p id="privateOverview" class="notice hidden"></p>
 </section><header><div><button id="back">← 返回 Ledger Lens</button><h1>存錢</h1><div class="muted">個人預算與資產試算</div></div><div class="actions"><button id="export">匯出 CSV</button><button id="backup">備份設定</button><button id="restore">匯入設定</button><button id="reset">重設</button></div></header><p id="storageStatus" class="foot" role="status"></p><nav aria-label="頁面"><button class="active" aria-pressed="true" data-tab="overview">總覽</button><button aria-pressed="false" data-tab="budget">收入與支出</button><button aria-pressed="false" data-tab="assets">資產與目標</button><button aria-pressed="false" data-tab="monthly">逐月明細</button></nav>
 <section id="overview"><div id="warning" class="notice"></div><div class="grid" id="metrics"></div><div class="split spaced"><div class="panel"><h2>資產與負債趨勢</h2><svg id="chart" viewBox="0 0 680 300" aria-label="銀行現金、貸款及淨資產預測" role="img"></svg><div class="legend"><span><i style="background:#72d6bb"></i>銀行現金</span><span><i style="background:#87b3f8"></i>淨資產</span><span><i style="background:#e8c479"></i>貸款本金</span></div></div><div class="panel"><h2>財務里程碑</h2><div id="milestones"></div></div></div><div class="panel"><h2>三帳戶安全金</h2><div class="grid" id="accounts"></div><p class="foot">目前餘額請到「資產與目標」更新；畫面金額不代表實際銀行餘額。</p></div><div class="grid two"><div class="panel"><h2>一般月份預算</h2><div id="normal"></div></div><div class="panel"><h2>期末資產配置</h2><div id="portfolio"></div></div></div></section>
-<section id="budget" class="hidden"><div class="panel"><h2>收入與待補薪</h2><div class="grid" id="incomeFields"></div><div id="incomeNote" class="row muted"></div><p class="foot">只計算一個月欠薪，補發月份未知時不計入銀行現金。已收到的薪資應反映在銀行餘額，不再加一次。</p></div><div class="panel"><h2>生活與家庭支出</h2><div class="grid" id="expenseFields"></div><p class="foot">父母費自設定月份起採用調整後金額。若每月刷卡預算已包含全部生活費，可取消另計；若只包含部分，請在生活費欄填尚未列入的金額。</p></div><div class="panel"><h2>固定支出 checklist</h2><p class="muted">勾選代表納入預算。未填金額按 0 試算。年度及單次付款可設定付款月份。若已包含在生活費或信用卡預算，請取消勾選。</p><div class="subtable spaced" id="subs"></div><hr class="rule"><div class="row"><strong>每月固定訂閱合計（年度訂閱另計）</strong><strong id="subTotal" class="green"></strong></div><small id="subHint"></small></div><div class="panel"><h2>四個月內待繳欠款</h2><p class="muted">顯示本月與接下來三個月。帳單按到期月份保存；本月尚未繳的帳單會列在下月試算的「本月未繳」欄。</p><div class="grid two" id="billFields"></div><div class="row"><strong>四個月欠款合計</strong><strong id="billTotal"></strong></div><hr class="rule"><h3>未來額外刷卡與資金缺口</h3><div class="grid two" id="cardFields"></div><p class="foot">額外刷卡是每月獨立預算，會持續至預測結束；逐月明細可覆寫。若訂閱或生活費已包含於帳單／刷卡，請避免重複計入。</p></div></section>
-<section id="assets" class="hidden"><div class="panel"><h2>銀行現金</h2><div class="grid" id="bankFields"></div><p class="foot">請填入目前銀行餘額。</p></div><div class="panel"><h2>現有投資資產</h2><div class="row"><strong>已填投資本金合計（NT$）</strong><strong id="principalTotal">—</strong></div><div class="grid" id="assetFields"></div><p class="foot">現值用於淨資產試算，本金請依實際投入另外填寫。美元／台幣可雙向修改。</p></div><div class="panel"><h2>貸款與現金安全目標</h2><div class="grid" id="debtFields"></div><p class="foot">請填入目前貸款本金、利率與月付金。按月本息攤還，不假設提前還款。貸款清償後釋放月付金及貸款專款目標。</p></div><div class="panel"><h2>達標後投資計畫</h2><div class="grid" id="investFields"></div><p class="foot">可設定單一每月總預算，再選擇買幣、黃金或全球 ETF。連線預留六個月貸款、郵局預留六個月保費，玉山保有 NT$200,000；請填貸款及保費資料，沒有時可填 0。當月結餘及安全金以上的現金足夠時才開始試算投資。</p><details><summary>進階設定：報酬率及保單資訊</summary><div class="grid spaced" id="advancedFields"></div><p class="foot">未填報酬率以零成長試算，不代表市場預測；不含稅費、交易成本及公積金。請依保單填寫金額性質及滿期日。此處的保單資料僅供記錄，暫不計入淨資產。</p></details></div></section>
-<section id="monthly" class="hidden"><div class="panel"><div class="section-title"><h2>逐月現金流</h2><span class="pill">未來 48 個月 · NT$</span></div><p class="muted">可在額外刷卡欄修改單月預算，空白代表沿用一般月設定。待籌資金獨立顯示，不視為銀行透支。</p><div class="scroll" tabindex="0" role="region" aria-label="逐月現金流"><table><thead><tr><th>月份</th><th>收入</th><th>父母費</th><th>當月帳單</th><th>本月未繳</th><th>訂閱</th><th>額外刷卡</th><th>支出合計</th><th>投資</th><th>現金結餘</th><th>銀行現金</th><th>待籌資金</th><th>貸款本金</th><th>淨資產</th></tr></thead><tbody id="rows"></tbody></table></div><details><summary>展開各帳戶及資產明細</summary><div class="scroll" tabindex="0" role="region" aria-label="各帳戶及資產明細"><table><thead><tr><th>月份</th><th>連線</th><th>郵局</th><th>玉山</th><th>加密資產</th><th>黃金</th><th>ETF</th><th>貸款利息</th><th>賣幣補款</th><th>待籌資金</th></tr></thead><tbody id="detailRows"></tbody></table></div></details></div></section><div class="foot">本機離線試算 · 設定保存在目前瀏覽器，建議另存 JSON 備份 · 結果為條件式預測，不保證薪資、投資報酬或帳單支付時間。</div></main>
+<section id="budget" class="hidden"><div class="panel"><h2>收入與待補薪</h2><div class="grid" id="incomeFields"></div><div id="incomeNote" class="row muted"></div><p class="foot">只計算一個月欠薪，補發月份未知時不計入銀行現金。已收到的薪資應反映在銀行餘額，不再加一次。</p></div><div class="panel"><h2>生活與家庭支出</h2><div class="grid" id="expenseFields"></div><p class="foot">父母費自設定月份起採用調整後金額。若每月刷卡預算已包含全部生活費，可取消另計；若只包含部分，請在生活費欄填尚未列入的金額。</p></div><div class="panel"><h2>固定支出 checklist</h2><p class="muted">勾選代表納入預算。未填金額按 0 試算。年度及單次付款可設定付款月份。若已包含在生活費或信用卡預算，請取消勾選。</p><div class="subtable spaced" id="subs"></div><hr class="rule"><div class="row"><strong>每月固定訂閱合計（年度訂閱另計）</strong><strong id="subTotal" class="green"></strong></div><small id="subHint"></small></div><div class="panel"><h2>四個月內待繳欠款</h2><p class="muted">顯示本月與接下來三個月。帳單按到期月份保存，逐月現金流會在相應月份扣除。</p><div class="grid two" id="billFields"></div><div class="row"><strong>四個月欠款合計</strong><strong id="billTotal"></strong></div><hr class="rule"><h3>未來額外刷卡與資金缺口</h3><div class="grid two" id="cardFields"></div><p class="foot">額外刷卡是每月獨立預算，會持續至預測結束；逐月明細可覆寫。若訂閱或生活費已包含於帳單／刷卡，請避免重複計入。</p></div></section>
+<section id="assets" class="hidden"><div class="panel"><h2>銀行現金</h2><div class="grid" id="bankFields"></div><p class="foot">請填入目前銀行餘額。</p></div><div class="panel"><h2>現有投資資產</h2><div class="row"><strong>已填投資本金合計（NT$）</strong><strong id="principalTotal">—</strong></div><div class="grid" id="assetFields"></div><p id="walletSourceNote" class="foot" role="status"></p><p class="foot">現值用於淨資產試算，本金請依實際投入另外填寫。美元／台幣可雙向修改。</p></div><div class="panel"><h2>貸款與現金安全目標</h2><div class="grid" id="debtFields"></div><p class="foot">請填入目前貸款本金、利率與月付金。按月本息攤還，不假設提前還款。貸款清償後釋放月付金及貸款專款目標。</p></div><div class="panel"><h2>達標後投資計畫</h2><div class="grid" id="investFields"></div><p class="foot">可設定單一每月總預算，再選擇買幣、黃金或全球 ETF。連線預留六個月貸款、郵局預留六個月保費，玉山保有 NT$200,000；請填貸款及保費資料，沒有時可填 0。當月結餘及安全金以上的現金足夠時才開始試算投資。</p><details><summary>進階設定：報酬率及保單資訊</summary><div class="grid spaced" id="advancedFields"></div><p class="foot">未填報酬率以零成長試算，不代表市場預測；不含稅費、交易成本及公積金。請依保單填寫金額性質及滿期日。此處的保單資料僅供記錄，暫不計入淨資產。</p></details></div></section>
+<section id="monthly" class="hidden"><div class="panel"><div class="section-title"><h2>逐月現金流</h2><span class="pill">未來 48 個月 · NT$</span></div><p class="muted">可在額外刷卡欄修改單月預算，空白代表沿用一般月設定。待籌資金獨立顯示，不視為銀行透支。</p><div class="scroll" tabindex="0" role="region" aria-label="逐月現金流"><table><thead><tr><th>月份</th><th>收入</th><th>父母費</th><th>當月帳單</th><th>訂閱</th><th>額外刷卡</th><th>支出合計</th><th>投資</th><th>現金結餘</th><th>銀行現金</th><th>待籌資金</th><th>貸款本金</th><th>淨資產</th></tr></thead><tbody id="rows"></tbody></table></div><details><summary>展開各帳戶及資產明細</summary><div class="scroll" tabindex="0" role="region" aria-label="各帳戶及資產明細"><table><thead><tr><th>月份</th><th>連線</th><th>郵局</th><th>玉山</th><th>加密資產</th><th>黃金</th><th>ETF</th><th>貸款利息</th><th>賣幣補款</th><th>待籌資金</th></tr></thead><tbody id="detailRows"></tbody></table></div></details></div></section><div class="foot">本機離線試算 · 設定保存在目前瀏覽器，建議另存 JSON 備份 · 結果為條件式預測，不保證薪資、投資報酬或帳單支付時間。</div></main>
 <script>
 'use strict';
 const $=id=>document.getElementById(id), key='ledger-lens-savings-v1';
@@ -41,7 +41,7 @@ function monthOffset(month,offset){
  const shifted=year*12+index-1+offset;
  return `${Math.floor(shifted/12)}-${String(shifted%12+1).padStart(2,'0')}`;
 }
-function projectionMonths(base){return Array.from({length:48},(_,i)=>monthOffset(base,i+1))}
+function projectionMonths(base){return Array.from({length:48},(_,i)=>monthOffset(base,i))}
 function billMonths(base){return Array.from({length:4},(_,i)=>monthOffset(base,i))}
 const currentMonth=localMonth();
 const months=projectionMonths(currentMonth);
@@ -50,7 +50,7 @@ const defaults={
  gross:'',net:'',fx:'',backpay:'',paymonth:'none',salaryStart:'',
  living:'',livingMode:'separate',parentOld:'',parentNew:'',parentChange:'',
  card:'',
- lineBank:'',postBank:'',esunBank:'',cryptoUSD:'',usdFx:'',goldInitial:'',etfInitial:'',
+ lineBank:'',postBank:'',esunBank:'',cryptoUSD:'',cryptoSource:'manual',usdFx:'',goldInitial:'',etfInitial:'',
  loan:'',payment:'',apr:'',insurance:'',cryptoPrincipal:'',goldPrincipal:'',etfPrincipal:'',
  funding:'unfunded',invest:'',investType:'gold',
  cryptoReturn:'',goldReturn:'',etfReturn:'',policyStart:'',policyMaturity:'',policyReference:'',policyNote:''
@@ -58,7 +58,7 @@ const defaults={
 const legacyBillFields={'2026-12':'billDec','2027-01':'billJan','2027-02':'billFeb','2027-03':'billMar'};
 const subNames=['OpenAI','YouTube Premium（YTP）','YouTube 頻道會員','Spotify','電話費','Claude'];
 const subDefaults=subNames.map((name,i)=>({name,on:true,amount:'',mode:'monthly',month:'',endMonth:''}));
-let s,subs,extras,bills,records=[],storageIssue='';
+let s,subs,extras,bills,walletEstimate=null,records=[],storageIssue='';
 const money=v=>(v<0?'−':'')+'$'+Math.round(Math.abs(v)).toLocaleString('zh-TW');
 const num=v=>Number.isFinite(Number(v))?Math.max(0,Number(v)):0;
 const n=id=>num(s[id]);
@@ -70,7 +70,7 @@ function validNumber(value,id){
   Number.isFinite(Number(value))&&Number(value)>=minFor(id)&&
   (!(id==='fx'||id==='usdFx')||Number(value)>0);
 }
-const opts=months.map(m=>[m,date(m)]);const configs={incomeFields:[['gross','稅前月薪（CNY）'],['net','預估實領月薪（CNY）'],['fx','人民幣兌台幣匯率','number',null,.01],['backpay','尚欠一個月薪資（CNY）'],['paymonth','預計補發月份','select',[['none','未知／不計入'],...opts]],['salaryStart','正常月薪入帳起始月','select',[['','尚未設定'],...opts,['9999-12','尚無正常薪資']]]],expenseFields:[['living','生活費（CNY／月）'],['livingMode','生活費是否另計','select',[['separate','另計生活費'],['card','已全數包含於刷卡預算']]],['parentOld','父母費・調整前（NT$）'],['parentChange','父母費・調整生效月','month'],['parentNew','父母費・調整後（NT$）']],billFields:billMonths(currentMonth).map(m=>['bill-'+m,date(m)+' 欠款（NT$）']),cardFields:[['card','每月額外刷卡（NT$）'],['funding','現金不足時','select',[['unfunded','顯示待籌資金'],['crypto','模擬出售加密資產補款']]]],bankFields:[['lineBank','連線銀行（NT$）'],['postBank','郵局（NT$）'],['esunBank','玉山（NT$）']],assetFields:[['cryptoUSD','虛擬貨幣現值（USD）','number',null,.01],['cryptoTWD','虛擬貨幣現值（NT$）'],['usdFx','美元兌台幣匯率','number',null,.01],['goldInitial','現有黃金現值（NT$）'],['etfInitial','現有 ETF 現值（NT$）'],['cryptoPrincipal','虛擬貨幣投入本金（NT$）'],['goldPrincipal','黃金投入本金（NT$）'],['etfPrincipal','ETF 投入本金（NT$）']],debtFields:[['loan','貸款剩餘本金（NT$）'],['payment','貸款月付（NT$）'],['apr','貸款年利率（%）','number',null,.01],['insurance','每月保費（NT$）']],investFields:[['invest','達標後每月投資（NT$）'],['investType','投資種類','select',[['gold','黃金'],['etf','全球股票 ETF'],['crypto','虛擬貨幣'],['mix','黃金及 ETF 各半']]]],advancedFields:[['cryptoReturn','加密貨幣假設年報酬率 %','number',null,.1],['goldReturn','黃金假設年報酬率 %','number',null,.1],['etfReturn','ETF 假設年報酬率 %','number',null,.1],['policyStart','保單起始日','date'],['policyMaturity','保單滿期日（待確認）','date'],['policyReference','保單參考金額（性質待確認）'],['policyNote','保單金額性質／備註（待確認）','text']]};
+const opts=months.map(m=>[m,date(m)]);const configs={incomeFields:[['gross','稅前月薪（CNY）'],['net','預估實領月薪（CNY）'],['fx','人民幣兌台幣匯率','number',null,.01],['backpay','尚欠一個月薪資（CNY）'],['paymonth','預計補發月份','select',[['none','未知／不計入'],...opts]],['salaryStart','正常月薪入帳起始月','select',[['','尚未設定'],...opts,['9999-12','尚無正常薪資']]]],expenseFields:[['living','生活費（CNY／月）'],['livingMode','生活費是否另計','select',[['separate','另計生活費'],['card','已全數包含於刷卡預算']]],['parentOld','父母費・調整前（NT$）'],['parentChange','父母費・調整生效月','month'],['parentNew','父母費・調整後（NT$）']],billFields:billMonths(currentMonth).map(m=>['bill-'+m,date(m)+' 欠款（NT$）']),cardFields:[['card','每月額外刷卡（NT$）'],['funding','現金不足時','select',[['unfunded','顯示待籌資金'],['crypto','模擬出售加密資產補款']]]],bankFields:[['lineBank','連線銀行（NT$）'],['postBank','郵局（NT$）'],['esunBank','玉山（NT$）']],assetFields:[['cryptoSource','虛擬貨幣現值來源','select',[['manual','手動輸入'],['wallet','使用持有資產估值']]],['cryptoUSD','虛擬貨幣現值（USD）','number',null,.01],['cryptoTWD','虛擬貨幣現值（NT$）'],['usdFx','美元兌台幣匯率','number',null,.01],['goldInitial','現有黃金現值（NT$）'],['etfInitial','現有 ETF 現值（NT$）'],['cryptoPrincipal','虛擬貨幣投入本金（NT$）'],['goldPrincipal','黃金投入本金（NT$）'],['etfPrincipal','ETF 投入本金（NT$）']],debtFields:[['loan','貸款剩餘本金（NT$）'],['payment','貸款月付（NT$）'],['apr','貸款年利率（%）','number',null,.01],['insurance','每月保費（NT$）']],investFields:[['invest','達標後每月投資（NT$）'],['investType','投資種類','select',[['gold','黃金'],['etf','全球股票 ETF'],['crypto','虛擬貨幣'],['mix','黃金及 ETF 各半']]]],advancedFields:[['cryptoReturn','加密貨幣假設年報酬率 %','number',null,.1],['goldReturn','黃金假設年報酬率 %','number',null,.1],['etfReturn','ETF 假設年報酬率 %','number',null,.1],['policyStart','保單起始日','date'],['policyMaturity','保單滿期日（待確認）','date'],['policyReference','保單參考金額（性質待確認）'],['policyNote','保單金額性質／備註（待確認）','text']]};
 function decodeBackup(obj){
  const object=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
  if(!object(obj)||!object(obj.settings)||!Array.isArray(obj.subs)||!object(obj.extras??{}))throw Error('設定檔格式不符');
@@ -156,6 +156,18 @@ function showValidation(el,message){
  note.textContent=message;
  el.setAttribute('aria-invalid',String(Boolean(message)));
 }
+function cryptoTwd(settings,wallet){
+ const source=settings.cryptoSource==='wallet'?wallet?.usdt:settings.cryptoUSD;
+ return validNumber(source,'')&&num(settings.usdFx)>0 ? num(source)*num(settings.usdFx) : null;
+}
+function updateCryptoSource(){
+ const linked=s.cryptoSource==='wallet';
+ for(const id of ['cryptoUSD','cryptoTWD'])$(id).parentElement.classList.toggle('hidden',linked);
+ const result=cryptoTwd(s,walletEstimate);
+ $('walletSourceNote').textContent=!linked?'':walletEstimate?.usdt==null
+  ?'尚未取得錢包估值。請先更新持有資產，或切回手動輸入。'
+  :`錢包${walletEstimate.partial?'部分':''}估值 ${walletEstimate.usdt} USDT${walletEstimate.stale?'（含上次報價）':''}。${result===null?'請填美元兌台幣匯率。':`以 1 USDT 約等於 1 USD 換算，目前約 NT${money(result)}。`}`;
+}
 function cryptoTwdField(){
  return s.cryptoUSD===''||!n('usdFx')?'':Number((n('cryptoUSD')*n('usdFx')).toFixed(2));
 }
@@ -213,10 +225,10 @@ function goals(debt,s){
  const free=ESUN_RESERVE;
  return {loan,post,free,total:loan+post+free};
 }
-function simulate(s,subs,extras,scheduledBills={},base=currentMonth){
+function simulate(s,subs,extras,scheduledBills={},base=currentMonth,wallet=null){
  const n=id=>num(s[id]);
  const bank={line:n('lineBank'),post:n('postBank'),esun:n('esunBank')};
- let debt=n('loan'),crypto=n('cryptoUSD')*n('usdFx'),gold=n('goldInitial'),etf=n('etfInitial');
+ let debt=n('loan'),crypto=cryptoTwd(s,wallet)??0,gold=n('goldInitial'),etf=n('etfInitial');
  let unfunded=0,hit='',firstInvest='',both='',maxGap=0;
  const records=[];
  const growth=id=>(1+Number(s[id])/100)**(1/12);
@@ -235,13 +247,12 @@ function simulate(s,subs,extras,scheduledBills={},base=currentMonth){
   const income=salary+arrears;
   const parents=!s.parentChange||m<s.parentChange?n('parentOld'):n('parentNew');
   const bill=num(scheduledBills[m]);
-  const openingBill=m===forecast[0]?num(scheduledBills[base]):0;
   const card=extras[m]??n('card');
   const subscription=subCost(m,subs);
   const interest=debt*n('apr')/1200;
   const payment=Math.min(n('payment'),debt+interest);
   const insurance=n('insurance');
-  const general=livingCost(s)+parents+bill+openingBill+card+subscription;
+  const general=livingCost(s)+parents+bill+card+subscription;
   const expenses=general+insurance+payment;
   // The loan schedule assumes on-time payments. Unfunded obligations are tracked separately.
   debt=Math.max(0,debt+interest-payment);
@@ -275,16 +286,17 @@ function simulate(s,subs,extras,scheduledBills={},base=currentMonth){
   }
   const cash=bank.line+bank.post+bank.esun;
   const worth=cash+crypto+gold+etf-debt-unfunded;
-  records.push({m,income,salary,arrears,parents,bill,openingBill,subscription,card,expenses,invest,
+  records.push({m,income,salary,arrears,parents,bill,subscription,card,expenses,invest,
    delta:income-expenses-invest,cash,unfunded,debt,worth,...bank,crypto,gold,etf,interest,sold});
  }
  return {initial,hit,both,firstInvest,maxGap,records,end:records.at(-1)};
 }
 const line=(k,v,cls='')=>`<div class="row"><span>${k}</span><strong class="${cls}">${v}</strong></div>`, color=v=>v<0?'red':'green';
 function draw(r){let data=records,vals=data.flatMap(x=>[x.cash,x.worth,x.debt]),lo=Math.min(0,...vals),hi=Math.max(1,...vals);let margin=(hi-lo)*.07;lo-=margin;hi+=margin;const X=i=>57+i*608/(data.length-1),Y=v=>254-(v-lo)*230/(hi-lo);let out='';for(let i=0;i<=4;i++){let v=lo+(hi-lo)*i/4,y=Y(v);out+=`<line x1="57" x2="665" y1="${y}" y2="${y}" stroke="#354356" stroke-dasharray="3 5"/><text x="50" y="${y+4}" text-anchor="end" font-size="11" fill="#a4b3c5">${Math.round(v/1e4)}萬</text>`}for(let i of [0,12,24,36,data.length-1])out+=`<text x="${X(i)}" y="278" text-anchor="${i===0?'start':i===data.length-1?'end':'middle'}" font-size="11" fill="#a4b3c5">${date(data[i].m)}</text>`;for(let [k,c] of [['cash','#72d6bb'],['worth','#87b3f8'],['debt','#e8c479']])out+=`<path d="${data.map((v,i)=>`${i?'L':'M'}${X(i).toFixed(2)},${Y(v[k]).toFixed(2)}`).join(' ')}" fill="none" stroke="${c}" stroke-width="3" stroke-linejoin="round"/>`;$('chart').innerHTML=out}
-function render(){let r=simulate(s,subs,extras,bills),e=r.end,cash=n('lineBank')+n('postBank')+n('esunBank'),worth=cash+n('cryptoUSD')*n('usdFx')+n('goldInitial')+n('etfInitial')-n('loan'),unknown=subs.filter(x=>x.on&&String(x.amount).trim()==='').length,monthlySubs=subs.reduce((a,x)=>a+(x.on&&x.mode==='monthly'?num(x.amount):0),0),normal=n('net')*n('fx')-livingCost(s)-n('parentNew')-n('payment')-n('insurance')-n('card')-monthlySubs;
+function render(){let r=simulate(s,subs,extras,bills,currentMonth,walletEstimate),e=r.end,cash=n('lineBank')+n('postBank')+n('esunBank'),worth=cash+(cryptoTwd(s,walletEstimate)??0)+n('goldInitial')+n('etfInitial')-n('loan'),unknown=subs.filter(x=>x.on&&String(x.amount).trim()==='').length,monthlySubs=subs.reduce((a,x)=>a+(x.on&&x.mode==='monthly'?num(x.amount):0),0),normal=n('net')*n('fx')-livingCost(s)-n('parentNew')-n('payment')-n('insurance')-n('card')-monthlySubs;
 records=r.records;
-const hasAmounts=Object.keys(defaults).some(id=>defaults[id]===''&&typeof s[id]==='number')||
+updateCryptoSource();
+const hasAmounts=(s.cryptoSource==='wallet'&&cryptoTwd(s,walletEstimate)!==null)||Object.keys(defaults).some(id=>defaults[id]===''&&typeof s[id]==='number')||
  subs.some(x=>x.amount!=='')||Object.keys(extras).length>0||billMonths(currentMonth).some(m=>Object.hasOwn(bills,m));
 for(const el of $('overview').children) if(el.id!=='warning')el.classList.toggle('hidden',!hasAmounts&&!homeView);
 const monthlyMoney=v=>hasAmounts?money(v):'—';
@@ -292,10 +304,15 @@ const principal=['cryptoPrincipal','goldPrincipal','etfPrincipal'].filter(id=>s[
 $('principalTotal').textContent=principal.length?money(principal.reduce((sum,id)=>sum+n(id),0)):'—';
 $('monthly').querySelector('details').classList.toggle('hidden',!hasAmounts);
 $('monthly').querySelector('.muted').textContent=hasAmounts
- ?`自 ${date(months[0])} 起試算。本月尚未支付的帳單另外列在第一期。額外刷卡留白即沿用每月預算。`
+ ?`自 ${date(months[0])} 起試算。額外刷卡留白即沿用每月預算。`
  :'可直接填寫單月額外刷卡，或先到其他頁填寫收入、支出與資產。';
 $('export').disabled=!hasAmounts;
 $('warning').className='notice '+(!r.maxGap&&!unknown?'ok':'');$('warning').textContent=(unknown?`有 ${unknown} 項訂閱尚未填金額，預測可能高估儲蓄。 `:'')+(r.maxGap>0?`預測最高待籌資金 ${money(r.maxGap)}；需確認資金來源。 `:'')+'未填的金額不納入試算，欠薪僅在指定補發月份入帳。';
+if(s.cryptoSource==='wallet'){
+ const cryptoMessage=cryptoTwd(s,walletEstimate)===null?'錢包估值或匯率尚未取得，虛擬貨幣暫未列入試算。':
+  walletEstimate.partial||walletEstimate.stale?'試算使用部分錢包估值或上次報價。':'';
+ if(cryptoMessage)$('warning').textContent+=' '+cryptoMessage;
+}
 if(!hasAmounts)$('warning').textContent='尚無財務資料。請到「收入與支出」或「資產與目標」填寫。';
 $('metrics').innerHTML=[['目前銀行現金',money(cash),'依手動填寫的餘額',''],['目前已知淨資產',money(worth),'不含待收薪資及保單',color(worth)],['期末預估淨資產',money(e.worth),`未來 48 個月試算 · ${date(e.m)}`,color(e.worth)]].map(([a,b,c,d])=>`<div class="metric"><small>${a}</small><div class="value ${d}">${b}</div><small>${c}</small></div>`).join('');
 $('accounts').innerHTML=[['連線 · 貸款',n('lineBank'),r.initial.loan],['郵局 · 保費',n('postBank'),r.initial.post],['玉山 · 預備金',n('esunBank'),r.initial.free]].map(([a,b,c])=>`<div class="metric"><small>${a}</small><div class="value">${money(b)}</div><div class="bar"><span style="width:${c?Math.min(100,b/c*100):100}%"></span></div><small>目標 ${money(c)} · 還差 ${money(Math.max(0,c-b))}</small></div>`).join('');
@@ -303,7 +320,7 @@ $('milestones').innerHTML=line('兩項專款存足',date(r.both))+line('完整�
 $('normal').innerHTML=`<small>例行收支 · 採用調整後父母費</small>`+line('實領薪水',money(n('net')*n('fx')))+line('另計生活費',money(livingCost(s)))+line('父母費',money(n('parentNew')))+line('貸款＋保費',money(n('payment')+n('insurance')))+line('每月額外刷卡',money(n('card')))+line('每月固定訂閱',money(monthlySubs))+'<hr class="rule">'+line('可分配結餘',money(normal),color(normal))+line('達標後投資預算',money(n('invest')))+line('計畫投資後現金結餘',money(normal-n('invest')),color(normal-n('invest')))+'<small>未含單次及年度訂閱；實際投資受現金安全線限制。</small>';
 let portfolio=[['銀行現金',e.cash,'#72d6bb'],['虛擬貨幣',e.crypto,'#87b3f8'],['黃金',e.gold,'#e8c479'],['ETF',e.etf,'#b9a5ee']],total=portfolio.reduce((a,x)=>a+x[1],0);$('portfolio').innerHTML=`<div style="display:flex;height:12px;overflow:hidden;border-radius:8px;background:#334255">${portfolio.map(([a,b,c])=>`<div style="width:${total?b/total*100:0}%;background:${c}"></div>`).join('')}</div>`+portfolio.map(([a,b,c])=>line(a,money(b)+' · '+(total?100*b/total:0).toFixed(1)+'%')).join('')+line('減：貸款與待籌資金',money(e.debt+e.unfunded))+line('淨資產',money(e.worth),color(e.worth));
 $('billTotal').textContent=money(billMonths(currentMonth).reduce((sum,m)=>sum+num(bills[m]),0));$('incomeNote').textContent=`一般月薪 ${s.net===''||s.fx===''?'—':money(n('net')*n('fx'))}｜待補發 ${s.backpay===''||s.fx===''?'—':money(n('backpay')*n('fx'))}`;$('subTotal').textContent=money(monthlySubs);$('subHint').textContent=unknown?`${unknown} 項尚未輸入金額；YTP 與 YouTube 頻道會員若為同一筆請取消其一。`:'請確認訂閱費未含在其他帳單。';
-$('rows').innerHTML=records.map(x=>`<tr><td>${date(x.m)}</td><td>${monthlyMoney(x.income)}</td><td>${monthlyMoney(x.parents)}</td><td>${monthlyMoney(x.bill)}</td><td>${monthlyMoney(x.openingBill)}</td><td>${monthlyMoney(x.subscription)}</td><td><input data-month="${x.m}" id="extra-${x.m}" type="number" min="0" step="any" placeholder="${s.card}" value="${extras[x.m]===undefined?'':num(extras[x.m])}" aria-label="${x.m} 額外刷卡"></td><td>${monthlyMoney(x.expenses)}</td><td>${monthlyMoney(x.invest)}</td><td class="${color(x.delta)}">${monthlyMoney(x.delta)}</td><td>${monthlyMoney(x.cash)}</td><td class="${x.unfunded?'red':''}">${monthlyMoney(x.unfunded)}</td><td>${monthlyMoney(x.debt)}</td><td class="${color(x.worth)}">${monthlyMoney(x.worth)}</td></tr>`).join('');$('rows').querySelectorAll('input').forEach(el=>el.addEventListener('change',()=>{const error=el.validity.badInput||el.value!==''&&!validNumber(el.value,'')?'請輸入非負的有限金額。':'';if(error){showValidation(el,error);return}if(el.value==='')delete extras[el.dataset.month];else extras[el.dataset.month]=Number(el.value);render()}));$('detailRows').innerHTML=records.map(x=>`<tr><td>${date(x.m)}</td>${['line','post','esun','crypto','gold','etf','interest','sold','unfunded'].map(k=>`<td>${money(x[k])}</td>`).join('')}</tr>`).join('');draw(r);
+$('rows').innerHTML=records.map(x=>`<tr><td>${date(x.m)}</td><td>${monthlyMoney(x.income)}</td><td>${monthlyMoney(x.parents)}</td><td>${monthlyMoney(x.bill)}</td><td>${monthlyMoney(x.subscription)}</td><td><input data-month="${x.m}" id="extra-${x.m}" type="number" min="0" step="any" placeholder="${s.card}" value="${extras[x.m]===undefined?'':num(extras[x.m])}" aria-label="${x.m} 額外刷卡"></td><td>${monthlyMoney(x.expenses)}</td><td>${monthlyMoney(x.invest)}</td><td class="${color(x.delta)}">${monthlyMoney(x.delta)}</td><td>${monthlyMoney(x.cash)}</td><td class="${x.unfunded?'red':''}">${monthlyMoney(x.unfunded)}</td><td>${monthlyMoney(x.debt)}</td><td class="${color(x.worth)}">${monthlyMoney(x.worth)}</td></tr>`).join('');$('rows').querySelectorAll('input').forEach(el=>el.addEventListener('change',()=>{const error=el.validity.badInput||el.value!==''&&!validNumber(el.value,'')?'請輸入非負的有限金額。':'';if(error){showValidation(el,error);return}if(el.value==='')delete extras[el.dataset.month];else extras[el.dataset.month]=Number(el.value);render()}));$('detailRows').innerHTML=records.map(x=>`<tr><td>${date(x.m)}</td>${['line','post','esun','crypto','gold','etf','interest','sold','unfunded'].map(k=>`<td>${money(x[k])}</td>`).join('')}</tr>`).join('');draw(r);
 if(homeView&&!hasAmounts){
  for(const el of $('overview').querySelectorAll('.value,.row strong'))el.textContent='—';
  for(const el of $('accounts').querySelectorAll('.bar span'))el.style.width='0%';
@@ -318,13 +335,17 @@ function download(name,content,mime){
  SavingsApp.requestExport(mime==='application/json'?'json':'csv',content);
 }
 $('back').onclick=()=>SavingsApp.close();
-$('export').onclick=()=>{let keys=['m','income','salary','arrears','parents','bill','openingBill','subscription','card','expenses','invest','delta','cash','unfunded','debt','worth','line','post','esun','crypto','gold','etf','interest','sold'];let head=['月份','收入','正常月薪','補薪','父母費','當月帳單','本月未繳','訂閱','額外刷卡','支出','投資','結餘','現金','待籌資金','貸款','淨資產','連線','郵局','玉山','虛擬貨幣','黃金','ETF','利息','賣幣補款'];download('finance_monthly_v5.csv','\ufeff'+[head.join(','),...records.map(x=>keys.map(k=>typeof x[k]==='number'?x[k].toFixed(2):x[k]).join(','))].join('\r\n'),'text/csv;charset=utf-8')};$('backup').onclick=()=>download('finance_settings_v5.json',JSON.stringify({settings:s,subs,extras,bills},null,2),'application/json');$('restore').onclick=()=>SavingsApp.requestImport();
+$('export').onclick=()=>{let keys=['m','income','salary','arrears','parents','bill','subscription','card','expenses','invest','delta','cash','unfunded','debt','worth','line','post','esun','crypto','gold','etf','interest','sold'];let head=['月份','收入','正常月薪','補薪','父母費','當月帳單','訂閱','額外刷卡','支出','投資','結餘','現金','待籌資金','貸款','淨資產','連線','郵局','玉山','虛擬貨幣','黃金','ETF','利息','賣幣補款'];download('finance_monthly_v5.csv','\ufeff'+[head.join(','),...records.map(x=>keys.map(k=>typeof x[k]==='number'?x[k].toFixed(2):x[k]).join(','))].join('\r\n'),'text/csv;charset=utf-8')};$('backup').onclick=()=>download('finance_settings_v5.json',JSON.stringify({settings:s,subs,extras,bills},null,2),'application/json');$('restore').onclick=()=>SavingsApp.requestImport();
 $('reset').onclick=()=>SavingsApp.requestReset();
 window.importSavingsBackup=text=>{
  try{applyBackup(decodeBackup(JSON.parse(text)));storageIssue='';setup();render()}
  catch(error){$('storageStatus').textContent='無法匯入，現有設定已保留。'+error.message}
 };
 window.resetSavings=()=>{applyBackup(fresh());storageIssue='';setup();render()};
+window.setSavingsWallet=data=>{
+ walletEstimate=data&&validNumber(data.usdt,'')?data:null;
+ render();
+};
 loadSettings();setup();render();
 if(homeView){
  document.body.classList.add('home-view');
@@ -337,6 +358,7 @@ if(homeView){
   $('overview').classList.toggle('hidden',data.privacy);
   $('privateOverview').classList.toggle('hidden',!data.privacy);
   $('privateOverview').textContent=data.privacyMessage;
+  window.setSavingsWallet(data.crypto);
  };
  window.refreshSavingsPreview=()=>{storageIssue='';loadSettings();render()};
 }

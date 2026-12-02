@@ -72,6 +72,8 @@ class SavingsActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         web = savingsWebView(this, SAVINGS_URL) {
             pageReady = true
+            val snapshot = intent.getStringExtra(SAVINGS_WALLET_EXTRA) ?: "null"
+            web.evaluateJavascript("window.setSavingsWallet(JSON.parse(${JSONObject.quote(snapshot)}))", null)
             deliverImport()
         }.apply { addJavascriptInterface(SavingsBridge(), "SavingsApp") }
         androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)

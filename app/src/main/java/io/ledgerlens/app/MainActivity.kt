@@ -63,7 +63,11 @@ class MainActivity: ComponentActivity() {
             val priceAlerts by model.priceAlerts.collectAsStateWithLifecycle()
             val history by model.history.collectAsStateWithLifecycle()
             val backgroundHealth by model.backgroundHealth.collectAsStateWithLifecycle()
-            val openSavings = { startActivity(Intent(this, SavingsActivity::class.java)) }
+            val openSavings = {
+                startActivity(Intent(this, SavingsActivity::class.java).apply {
+                    putExtra(SAVINGS_WALLET_EXTRA, savingsWalletEstimate(model.state.value).toString())
+                })
+            }
             LensTheme(state.preferences.theme) {
                 LensApp(state, devices, connection, model::refresh, model::connectUsb, {
                     val permissions = if (Build.VERSION.SDK_INT >= 31) arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT) else arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)

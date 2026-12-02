@@ -26,29 +26,29 @@ check('blank data, no seeded salary, assets, debts, target or subscriptions',()=
     assert.equal(simulate(s,subs,extras).end.worth,0);
     assert.equal(simulate(s,subs,extras).initial.free,200000);
 });
-check('rolling four billing months and next-month projection across year boundary',()=>{
+check('rolling four billing months and current-month projection across year boundary',()=>{
     assert.equal(billMonths('2026-12').join(','),'2026-12,2027-01,2027-02,2027-03');
     assert.equal(billMonths('2027-01').join(','),'2027-01,2027-02,2027-03,2027-04');
     const scenario={...defaults,net:1500,fx:4,card:40,salaryStart:'2026-12'};
     const bills={'2026-11':30,'2026-12':90,'2027-01':50,'2027-03':70};
     const x=simulate(scenario,[],{'2027-01':0},bills,'2026-12');
     assert.equal(x.records.length,48);
-    assert.equal(x.records[0].m,'2027-01');
+    assert.equal(x.records[0].m,'2026-12');
     assert.equal(x.records[0].income,6000);
-    assert.equal(x.records[0].card,0);
-    assert.equal(x.records[0].bill,50);
-    assert.equal(x.records[0].openingBill,90);
-    assert.equal(x.records[0].expenses,140);
-    assert.equal(x.records[2].bill,70);
-    assert.equal(x.records[3].bill,0);
-    assert.equal(x.records[3].card,40);
+    assert.equal(x.records[0].card,40);
+    assert.equal(x.records[0].bill,90);
+    assert.equal(x.records[0].expenses,130);
+    assert.equal(x.records[1].bill,50);
+    assert.equal(x.records[1].card,0);
+    assert.equal(x.records[3].bill,70);
+    assert.equal(x.records[4].bill,0);
     const january=simulate(scenario,[],{},bills,'2027-01');
-    assert.equal(january.records[0].m,'2027-02');
-    assert.equal(january.records[0].openingBill,50);
+    assert.equal(january.records[0].m,'2027-01');
+    assert.equal(january.records[0].bill,50);
 });
 check('invest only after the six-month reserves and separate E.Sun target are funded',()=>{
     const inputs={...defaults,loan:12000,payment:1000,apr:0,insurance:300,lineBank:6000,postBank:1800,
-        esunBank:200000,salaryStart:'2027-01',net:3000,fx:1,invest:500};
+        esunBank:200000,salaryStart:'2026-12',net:3000,fx:1,invest:500};
     const result=simulate(inputs,[],{}, {},'2026-12');
     assert.equal(result.initial.loan,6000);
     assert.equal(result.initial.post,1800);
@@ -64,6 +64,18 @@ check('cost basis does not replace market value or gain assumptions',()=>{
     const edited=simulate({...inputs,cryptoPrincipal:7000},[],{}, {},'2026-12');
     assert.equal(baseline.records[0].worth,600);
     assert.equal(edited.records[0].worth,600);
+});
+check('wallet estimate uses the selected source and converts USDT only once',()=>{
+    const manual={...defaults,cryptoUSD:150,usdFx:30,cryptoPrincipal:77};
+    const linked={...manual,cryptoSource:'wallet'};
+    const snapshot={usdt:'42.5',partial:true,stale:false};
+    assert.equal(cryptoTwd(manual,snapshot),4500);
+    assert.equal(cryptoTwd(linked,snapshot),1275);
+    assert.equal(cryptoTwd(linked,{usdt:'0'}),0);
+    assert.equal(cryptoTwd(linked,null),null);
+    assert.equal(cryptoTwd({...linked,usdFx:''},snapshot),null);
+    assert.equal(simulate(linked,[],{}, {},'2026-12',snapshot).records[0].worth,1275);
+    assert.equal(decodeBackup({settings:{cryptoSource:'wallet',cryptoUSD:150},subs:[]}).settings.cryptoSource,'wallet');
 });
 check('persist and reload explicit zero and blank separately',()=>{
     applyBackup(fresh());

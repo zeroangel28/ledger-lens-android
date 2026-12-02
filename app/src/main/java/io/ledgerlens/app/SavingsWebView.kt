@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import io.ledgerlens.app.model.PortfolioState
+import io.ledgerlens.app.model.QuoteState
 import io.ledgerlens.app.ui.Strings
 import org.json.JSONObject
 import java.math.RoundingMode
@@ -46,6 +47,24 @@ internal fun savingsWebView(context: Context, page: String, onReady: (WebView) -
         }
     }
 
+internal const val SAVINGS_WALLET_EXTRA = "savings_wallet_estimate"
+
+internal fun savingsWalletEstimate(state: PortfolioState): JSONObject {
+    val priced = state.assets.filter {
+        it.balanceKnown && it.quote != null && it.quote.state != QuoteState.MISSING
+    }
+    val unpriced = state.assets.any { asset ->
+        !asset.balanceKnown || (asset.quantity.signum() > 0 &&
+            (asset.quote == null || asset.quote.state == QuoteState.MISSING))
+    }
+    val emptyWallet = state.assets.isNotEmpty() && state.assets.all { it.balanceKnown && it.quantity.signum() == 0 }
+    val amount = if (priced.isEmpty() && !emptyWallet) null else priced.sumOf { it.value }.toPlainString()
+    return JSONObject()
+        .put("usdt", amount ?: JSONObject.NULL)
+        .put("partial", unpriced || !state.valuationComplete)
+        .put("stale", priced.any { it.quote?.state == QuoteState.STALE })
+}
+
 @Composable
 internal fun FinanceHome(state: PortfolioState, modifier: Modifier) {
     val strings = Strings(state.preferences.language)
@@ -60,6 +79,7 @@ internal fun FinanceHome(state: PortfolioState, modifier: Modifier) {
         .put("title", strings[if (state.valuationComplete) "walletEstimate" else "walletPartial"])
         .put("amount", amount)
         .put("subtitle", subtitle)
+        .put("crypto", if (privacy) JSONObject.NULL else savingsWalletEstimate(state))
         .put("privacy", privacy)
         .put("privacyMessage", strings["homePrivacy"])
         .toString()
