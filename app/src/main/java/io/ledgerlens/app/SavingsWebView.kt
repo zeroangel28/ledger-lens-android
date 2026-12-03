@@ -2,6 +2,8 @@ package io.ledgerlens.app
 
 import android.annotation.SuppressLint
 import android.content.Context
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.MaterialTheme
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
@@ -12,16 +14,23 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import io.ledgerlens.app.model.PortfolioState
 import io.ledgerlens.app.model.QuoteState
 import io.ledgerlens.app.ui.Strings
+import io.ledgerlens.app.ui.isLensDark
 import org.json.JSONObject
 import java.math.RoundingMode
 
-internal const val SAVINGS_URL = "https://appassets.androidplatform.net/savings/dashboard.html"
-private const val HOME_URL = "$SAVINGS_URL?view=home"
+private const val SAVINGS_URL = "https://appassets.androidplatform.net/savings/dashboard.html"
+internal const val SAVINGS_THEME_EXTRA = "savings_theme"
+
+internal fun savingsPage(dark: Boolean, home: Boolean = false): String {
+    val view = if (home) "view=home&" else ""
+    return "$SAVINGS_URL?${view}theme=${if (dark) "dark" else "light"}"
+}
 
 @SuppressLint("SetJavaScriptEnabled")
 internal fun savingsWebView(context: Context, page: String, onReady: (WebView) -> Unit): WebView =
@@ -69,6 +78,8 @@ internal fun savingsWalletEstimate(state: PortfolioState): JSONObject {
 internal fun FinanceHome(state: PortfolioState, modifier: Modifier) {
     val strings = Strings(state.preferences.language)
     val privacy = state.preferences.privacy
+    val dark = isLensDark(state.preferences.theme, isSystemInDarkTheme())
+    val background = MaterialTheme.colorScheme.background.toArgb()
     val subtitle = if (state.hasKnownValuation) strings["spot"] else strings["walletEmpty"]
     val amount = when {
         privacy -> "••••"
@@ -80,6 +91,7 @@ internal fun FinanceHome(state: PortfolioState, modifier: Modifier) {
         .put("amount", amount)
         .put("subtitle", subtitle)
         .put("crypto", if (privacy) JSONObject.NULL else savingsWalletEstimate(state))
+        .put("theme", if (dark) "dark" else "light")
         .put("privacy", privacy)
         .put("privacyMessage", strings["homePrivacy"])
         .toString()
@@ -95,12 +107,15 @@ internal fun FinanceHome(state: PortfolioState, modifier: Modifier) {
     AndroidView(
         modifier = modifier,
         factory = { context ->
-            savingsWebView(context, HOME_URL) { web ->
+            val page = savingsPage(dark, home = true)
+            savingsWebView(context, page) { web ->
                 readyWeb = web
             }.apply {
-                loadUrl(HOME_URL)
+                setBackgroundColor(background)
+                loadUrl(page)
             }
         },
+        update = { it.setBackgroundColor(background) },
         onReset = null,
         onRelease = { web ->
             if (readyWeb === web) readyWeb = null

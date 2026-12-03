@@ -14,8 +14,11 @@ import androidx.compose.ui.unit.sp
 
 private val dark = darkColorScheme(primary = Color(0xFF4ED9B1), onPrimary = Color(0xFF07251C), primaryContainer = Color(0xFF173D34), onPrimaryContainer = Color(0xFFD3F9ED), secondary = Color(0xFFB6C9E5), background = Color(0xFF0B1420), onBackground = Color(0xFFF3F6FA), surface = Color(0xFF111F2E), onSurface = Color(0xFFF3F6FA), surfaceVariant = Color(0xFF1A2B3E), onSurfaceVariant = Color(0xFFB7C5D6), outline = Color(0xFF60758E), error = Color(0xFFFFB4AB))
 private val light = lightColorScheme(primary = Color(0xFF006B52), onPrimary = Color.White, primaryContainer = Color(0xFFD5F4E8), onPrimaryContainer = Color(0xFF06362A), secondary = Color(0xFF365A80), background = Color(0xFFF5F7FA), onBackground = Color(0xFF111F2E), surface = Color.White, onSurface = Color(0xFF111F2E), surfaceVariant = Color(0xFFE8EEF4), onSurfaceVariant = Color(0xFF42566D), outline = Color(0xFF6A7F96), error = Color(0xFFBA1A1A))
+internal fun isLensDark(mode: String?, systemDark: Boolean): Boolean =
+    mode == "dark" || (mode != "light" && systemDark)
+
 @Composable fun LensTheme(mode: String, content: @Composable () -> Unit) {
-    val isDark = mode == "dark" || (mode == "system" && isSystemInDarkTheme())
+    val isDark = isLensDark(mode, isSystemInDarkTheme())
     val base = if (isDark) dark else light
     val colors = base.copy(
         secondaryContainer = if (isDark) Color(0xFF264D43) else Color(0xFFCCEDE1),

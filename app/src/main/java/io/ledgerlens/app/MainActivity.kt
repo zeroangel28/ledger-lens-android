@@ -65,6 +65,7 @@ class MainActivity: ComponentActivity() {
             val backgroundHealth by model.backgroundHealth.collectAsStateWithLifecycle()
             val openSavings = {
                 startActivity(Intent(this, SavingsActivity::class.java).apply {
+                    putExtra(SAVINGS_THEME_EXTRA, model.state.value.preferences.theme)
                     putExtra(SAVINGS_WALLET_EXTRA, savingsWalletEstimate(model.state.value).toString())
                 })
             }

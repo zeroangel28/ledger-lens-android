@@ -2,6 +2,7 @@ package io.ledgerlens.app
 
 import android.app.AlertDialog
 import android.content.Intent
+import android.content.res.Configuration
 import android.os.Bundle
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
@@ -70,15 +71,24 @@ class SavingsActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        web = savingsWebView(this, SAVINGS_URL) {
+        val systemDark = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
+            Configuration.UI_MODE_NIGHT_YES
+        val dark = io.ledgerlens.app.ui.isLensDark(intent.getStringExtra(SAVINGS_THEME_EXTRA), systemDark)
+        val page = savingsPage(dark)
+        val background = if (dark) android.graphics.Color.rgb(16, 22, 34)
+            else android.graphics.Color.rgb(245, 247, 250)
+        web = savingsWebView(this, page) {
             pageReady = true
             val snapshot = intent.getStringExtra(SAVINGS_WALLET_EXTRA) ?: "null"
             web.evaluateJavascript("window.setSavingsWallet(JSON.parse(${JSONObject.quote(snapshot)}))", null)
             deliverImport()
-        }.apply { addJavascriptInterface(SavingsBridge(), "SavingsApp") }
+        }.apply {
+            setBackgroundColor(background)
+            addJavascriptInterface(SavingsBridge(), "SavingsApp")
+        }
         androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
         val content = android.widget.FrameLayout(this).apply {
-            setBackgroundColor(android.graphics.Color.rgb(16, 22, 34))
+            setBackgroundColor(background)
             addView(web, android.widget.FrameLayout.LayoutParams(
                 android.view.ViewGroup.LayoutParams.MATCH_PARENT,
                 android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -95,7 +105,11 @@ class SavingsActivity : ComponentActivity() {
         }
         setContentView(content)
         androidx.core.view.ViewCompat.requestApplyInsets(content)
-        web.loadUrl(SAVINGS_URL)
+        androidx.core.view.WindowCompat.getInsetsController(window, content).apply {
+            isAppearanceLightStatusBars = !dark
+            isAppearanceLightNavigationBars = !dark
+        }
+        web.loadUrl(page)
     }
 
     private inner class SavingsBridge {
