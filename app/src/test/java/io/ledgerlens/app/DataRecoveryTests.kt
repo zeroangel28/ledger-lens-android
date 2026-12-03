@@ -43,6 +43,39 @@ class DataRecoveryTests {
         assertNotNull(snapshot.warning)
     }
 
+    @Test fun paxgCanBeReadOnChainWhenTheIndexMissesItAndGetsOfficialQuote() = runBlocking {
+        val owner = "0x" + "a".repeat(40)
+        val http = FakeHttp { url, body, _ ->
+            when {
+                url.contains("blockscout") -> """{"items":[],"next_page_params":null}"""
+                url.endsWith("exchangeInfo?symbol=PAXGUSDT&showPermissionSets=false") -> listing("PAXGUSDT")
+                url.endsWith("ticker/price?symbol=PAXGUSDT") -> """{"symbol":"PAXGUSDT","price":"3000"}"""
+                url == "https://ethereum-rpc.publicnode.com" -> {
+                    val rpc = JSONObject(body!!)
+                    if (rpc.getString("method") == "eth_getBalance") {
+                        """{"result":"0x0"}"""
+                    } else {
+                        assertEquals("eth_call", rpc.getString("method"))
+                        val call = rpc.getJSONArray("params").getJSONObject(0)
+                        assertEquals(ETH_PAXG_CONTRACT, call.getString("to"))
+                        assertEquals("0x70a08231" + owner.substring(2).padStart(64, '0'), call.getString("data"))
+                        JSONObject().put("result", "0x" + "de0b6b3a7640000".padStart(64, '0')).toString()
+                    }
+                }
+                else -> error("Unexpected endpoint: $url")
+            }
+        }
+        val snapshot = ChainBalances(http).fetch(account(Chain.ETH).copy(address = owner), Preferences())
+        val paxg = snapshot.assets.single { it.contract == ETH_PAXG_CONTRACT }
+        assertEquals(BigDecimal("1.000000000000000000"), paxg.quantity)
+        assertTrue(snapshot.complete)
+        assertEquals("PAXG", PriceMapping.symbol(paxg))
+        assertNull(PriceMapping.symbol(paxg.copy(contract = "0x" + "a".repeat(40))))
+        val quote = BinancePrices(http).prices(listOf(paxg)).quotes.getValue(paxg.id)
+        assertEquals(BigDecimal("3000"), quote.price)
+        assertTrue(isVisible(paxg.copy(quote = quote), Preferences(hideZeroValue = true)))
+    }
+
     @Test fun tronUsdtUsesMainnetIdentityAndAccountResponseWithoutExtraCalls() = runBlocking {
         val http = FakeHttp { url, _, headers ->
             assertEquals("test-data-service-key", headers["TRON-PRO-API-KEY"])

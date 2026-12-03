@@ -9,9 +9,12 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.net.URLEncoder
 
+internal const val ETH_PAXG_CONTRACT = "0x45804880de22913dafe09f4980848ece6ecbaf78"
+
 /** Symbols are mapped from native chain identity or verified contracts, never token names. */
 object PriceMapping {
     private val contracts = mapOf(
+        "ETH:$ETH_PAXG_CONTRACT" to "PAXG",
         "ETH:0xdac17f958d2ee523a2206206994597c13d831ec7" to "USDT",
         "ETH:0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48" to "USDC",
         "ETH:0x6b175474e89094c44da98b954eedeac495271d0f" to "DAI",

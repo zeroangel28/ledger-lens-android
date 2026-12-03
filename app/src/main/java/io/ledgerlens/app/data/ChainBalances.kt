@@ -104,7 +104,49 @@ class ChainBalances(private val http: Http) {
         require(result.matches(Regex("0x[0-9a-fA-F]+"))) { "Invalid Ethereum balance response" }
         val amount = BigInteger(result.removePrefix("0x"), 16).toString()
         val assets = mutableListOf(native(a, rawAmount(amount, 18)))
+        val warnings = mutableListOf<String>()
         try {
+            discoverEthTokens(a, p, rpcUrl, assets)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            warnings += e.message ?: "Ethereum token query failed"
+        }
+
+        // A token index can lag an on-chain transfer. Check the official PAXG contract
+        // only when discovery did not provide a positive balance for it.
+        if (assets.none { it.contract == ETH_PAXG_CONTRACT && it.quantity.signum() > 0 }) {
+            try {
+                val paxg = ethPaxg(a, rpcUrl)
+                assets.removeAll { it.contract == ETH_PAXG_CONTRACT }
+                if (paxg.quantity.signum() > 0) assets += paxg
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                warnings += "PAXG balance RPC unavailable"
+            }
+        }
+        return AccountSnapshot(
+            assets,
+            warning = warnings.takeIf { it.isNotEmpty() }?.joinToString("\n"),
+            complete = warnings.isEmpty()
+        )
+    }
+
+    private suspend fun ethPaxg(a: Account, rpcUrl: String): Asset {
+        require(a.address.matches(Regex("0x[0-9a-fA-F]{40}")))
+        val call = JSONObject()
+            .put("to", ETH_PAXG_CONTRACT)
+            .put("data", "0x70a08231" + a.address.substring(2).lowercase().padStart(64, '0'))
+        val body = JSONObject().put("jsonrpc", "2.0").put("id", 1)
+            .put("method", "eth_call").put("params", JSONArray().put(call).put("latest"))
+        val result = JSONObject(http.post(rpcUrl, body.toString())).getString("result")
+        require(result.matches(Regex("0x[0-9a-fA-F]{64}"))) { "Invalid PAXG balance response" }
+        val balance = BigInteger(result.substring(2), 16)
+        return token(a, ETH_PAXG_CONTRACT, "PAXG", "PAX Gold", BigDecimal(balance, 18), 18)
+    }
+
+    private suspend fun discoverEthTokens(a: Account, p: Preferences, rpcUrl: String, assets: MutableList<Asset>) {
         if (p.alchemyKey.isNotBlank()) {
             require(p.alchemyKey.matches(Regex("[A-Za-z0-9_-]+"))) { "Invalid Alchemy key" }
             var pageKey: String? = null; var page = 0
@@ -112,20 +154,20 @@ class ChainBalances(private val http: Http) {
                 check(++page <= 100) { "Alchemy token pagination limit reached" }
                 val options = JSONObject().apply { if (pageKey != null) put("pageKey", pageKey) }
                 val request = JSONObject().put("jsonrpc", "2.0").put("id", 1).put("method", "alchemy_getTokenBalances").put("params", JSONArray().put(a.address).put("erc20").put(options))
-                val response = JSONObject(http.post("https://eth-mainnet.g.alchemy.com/v2/${p.alchemyKey}", request.toString())).getJSONObject("result")
+                val response = JSONObject(http.post(rpcUrl, request.toString())).getJSONObject("result")
                 val tokens = response.getJSONArray("tokenBalances")
                 for (i in 0 until tokens.length()) {
                     val entry = tokens.getJSONObject(i); check(entry.isNull("error")) { "Token balance query failed" }
                     val balance = BigInteger(entry.getString("tokenBalance").removePrefix("0x"), 16)
                     val contract = entry.getString("contractAddress").lowercase()
                     val metaRequest = JSONObject().put("jsonrpc", "2.0").put("id", 2).put("method", "alchemy_getTokenMetadata").put("params", JSONArray().put(contract))
-                    val meta = JSONObject(http.post("https://eth-mainnet.g.alchemy.com/v2/${p.alchemyKey}", metaRequest.toString())).getJSONObject("result")
+                    val meta = JSONObject(http.post(rpcUrl, metaRequest.toString())).getJSONObject("result")
                     val decimals = meta.getInt("decimals")
                     assets += token(a, contract, meta.optString("symbol", "TOKEN"), meta.optString("name", "Token"), rawAmount(balance.toString(), decimals), decimals)
                 }
                 pageKey = response.optString("pageKey").takeIf { it.isNotBlank() }
             } while (pageKey != null)
-            return AccountSnapshot(assets)
+            return
         }
         var url: String? = "https://eth.blockscout.com/api/v2/addresses/${a.address}/tokens?type=ERC-20"
         var pages = 0
@@ -144,10 +186,8 @@ class ChainBalances(private val http: Http) {
                 "https://eth.blockscout.com/api/v2/addresses/${a.address}/tokens?type=ERC-20&$query"
             }
         }
-        return AccountSnapshot(assets)
-        } catch (e: CancellationException) { throw e }
-        catch (e: Exception) { return AccountSnapshot(assets, warning = e.message ?: "Ethereum token query failed", complete = false) }
     }
+
     private suspend fun tron(a: Account, p: Preferences): AccountSnapshot {
         val headers = if (p.tronGridKey.isBlank()) emptyMap() else mapOf("TRON-PRO-API-KEY" to p.tronGridKey)
         val response = JSONObject(http.get("https://api.trongrid.io/v1/accounts/${a.address}?only_confirmed=true", headers))
