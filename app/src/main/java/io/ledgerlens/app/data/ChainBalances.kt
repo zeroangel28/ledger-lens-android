@@ -220,7 +220,7 @@ class ChainBalances(private val http: Http) {
                 val balances = list.getJSONObject(i)
                 for (contract in balances.keys()) {
                     try {
-                        pending[contract] = balances.getString(contract)
+                        pending[contract] = tronRawBalance(balances, contract)
                     } catch (e: Exception) {
                         warnings += e.message ?: "TRC-20 balance unavailable"
                     }
@@ -292,7 +292,7 @@ class ChainBalances(private val http: Http) {
                     fun decoded(field: String) = runCatching { result.getString(field).unhex().toString(Charsets.UTF_8) }.getOrDefault(id)
                     TronTokenMeta(decoded("abbr"), decoded("name"), result.optInt("precision", 0))
                 }
-                assets += token(a, assetId, meta.symbol, meta.name, rawAmount(entry.getString("value"), meta.decimals), meta.decimals)
+                assets += token(a, assetId, meta.symbol, meta.name, rawAmount(tronRawBalance(entry, "value"), meta.decimals), meta.decimals)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -306,6 +306,12 @@ class ChainBalances(private val http: Http) {
             warning = warnings.distinct().take(3).takeIf { it.isNotEmpty() }?.joinToString("\n"),
             complete = warnings.isEmpty()
         )
+    }
+
+    private fun tronRawBalance(row: JSONObject, field: String): String {
+        val raw = row.get(field).toString()
+        require(raw.matches(Regex("[0-9]+"))) { "Invalid TRON token balance" }
+        return raw
     }
 
     private suspend fun readTronIndex(url: String, headers: Map<String, String>): JSONObject {
