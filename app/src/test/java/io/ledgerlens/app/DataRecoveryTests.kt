@@ -102,6 +102,38 @@ class DataRecoveryTests {
         assertNotNull(snapshot.warning)
     }
 
+    @Test fun tronCachesMetadataWithoutCachingBalancesAndTrimsApiKey() = runBlocking {
+        var balance = "12"
+        val http = FakeHttp { url, _, headers ->
+            assertEquals("test-key", headers["TRON-PRO-API-KEY"])
+            if (url.contains("/v1/accounts/")) {
+                """{"data":[{"assetV2":[{"key":"1000","value":$balance}],"trc20":[]}]}"""
+            } else {
+                check(url.endsWith("/wallet/getassetissuebyid"))
+                """{"name":"54657374","abbr":"54","precision":1}"""
+            }
+        }
+        val service = ChainBalances(http)
+        val settings = Preferences(tronGridKey = " test-key ")
+        assertEquals(BigDecimal("1.2"), service.fetch(account(Chain.TRON), settings).assets.last().quantity)
+        balance = "45"
+        assertEquals(BigDecimal("4.5"), service.fetch(account(Chain.TRON), settings).assets.last().quantity)
+        assertEquals(1, http.urls.count { it.endsWith("/wallet/getassetissuebyid") })
+    }
+
+    @Test fun tronRateLimitStopsOptionalLookupsButKeepsKnownBalances() = runBlocking {
+        val http = FakeHttp { url, _, _ ->
+            if (url.contains("/v1/accounts/")) {
+                """{"data":[{"balance":1000000,"assetV2":[{"key":"1000","value":12},{"key":"1001","value":34}],"trc20":[{"TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t":"1000000"}]}]}"""
+            } else throw ApiException("api.trongrid.io", 429)
+        }
+        val snapshot = ChainBalances(http).fetch(account(Chain.TRON), Preferences())
+        assertEquals(listOf("TRX", "USDT"), snapshot.assets.map { it.symbol })
+        assertEquals(2, http.urls.size)
+        assertFalse(snapshot.complete)
+        assertTrue(snapshot.warning!!.contains("HTTP 429"))
+    }
+
     @Test fun partialDiscoveryPreservesOldTokenAndManualHiding() {
         val native = asset(Chain.ETH)
         val token = native.copy(id = "token", contract = "contract", quantity = BigDecimal("12"), hidden = true)

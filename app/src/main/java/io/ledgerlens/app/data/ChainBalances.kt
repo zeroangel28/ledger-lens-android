@@ -11,6 +11,19 @@ import java.math.BigInteger
 
 data class BtcReceiveCandidate(val index: Int, val highestUsed: Int)
 class ChainBalances(private val http: Http) {
+    private data class TronTokenMeta(val symbol: String, val name: String, val decimals: Int)
+
+    private val tronMetadata = object : LinkedHashMap<String, TronTokenMeta>(32, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, TronTokenMeta>?) = size > 256
+    }
+
+    private suspend fun tronMetadata(id: String, fetch: suspend () -> TronTokenMeta): TronTokenMeta {
+        synchronized(tronMetadata) { tronMetadata[id] }?.let { return it }
+        val fresh = fetch()
+        require(fresh.decimals in 0..255)
+        synchronized(tronMetadata) { tronMetadata[id] = fresh }
+        return fresh
+    }
     private fun BigInteger.checkedInt(): Int {
         require(this >= BigInteger.valueOf(Int.MIN_VALUE.toLong()) && this <= BigInteger.valueOf(Int.MAX_VALUE.toLong())) { "Integer overflow in token metadata" }
         return toInt()
@@ -189,53 +202,120 @@ class ChainBalances(private val http: Http) {
     }
 
     private suspend fun tron(a: Account, p: Preferences): AccountSnapshot {
-        val headers = if (p.tronGridKey.isBlank()) emptyMap() else mapOf("TRON-PRO-API-KEY" to p.tronGridKey)
-        val response = JSONObject(http.get("https://api.trongrid.io/v1/accounts/${a.address}?only_confirmed=true", headers))
-        if (!response.optBoolean("success", true)) throw ApiException("api.trongrid.io", response.optInt("statusCode", 502))
+        val key = p.tronGridKey.trim()
+        val headers = if (key.isEmpty()) emptyMap() else mapOf("TRON-PRO-API-KEY" to key)
+        val endpoint = "https://api.trongrid.io/v1/accounts/${a.address}"
+        val response = readTronIndex("$endpoint?only_confirmed=true", headers)
         val rows = response.getJSONArray("data")
         if (rows.length() == 0) return AccountSnapshot(listOf(native(a, BigDecimal.ZERO)))
         check(rows.length() == 1) { "Unexpected TronGrid account response" }
-        val row = rows.getJSONObject(0); val assets = mutableListOf(native(a, rawAmount(row.optString("balance", "0"), 6)))
+        val row = rows.getJSONObject(0)
+        val assets = mutableListOf(native(a, rawAmount(row.optString("balance", "0"), 6)))
         val warnings = mutableListOf<String>()
-        try {
-        val trc10 = row.optJSONArray("assetV2") ?: JSONArray()
-        for (i in 0 until trc10.length()) {
-            try {
-            val entry = trc10.getJSONObject(i); val id = entry.getString("key")
-            val meta = JSONObject(http.post("https://api.trongrid.io/wallet/getassetissuebyid", JSONObject().put("value", id).toString(), headers))
-            val decimals = meta.optInt("precision", 0)
-            fun decoded(key: String) = runCatching { meta.getString(key).unhex().toString(Charsets.UTF_8) }.getOrDefault(id)
-            assets += token(a, "trc10:$id", decoded("abbr"), decoded("name"), rawAmount(entry.getString("value"), decimals), decimals)
-            } catch (e: CancellationException) { throw e } catch (e: Exception) { warnings += e.message ?: "TRC-10 query failed" }
-        }
-        // Indexed token balances, paginated; metadata comes from verified contract identity.
-        var cursor: String? = null; var pages = 0
-        do {
-            check(++pages <= 100) { "TRON token pagination limit reached" }
-            val endpoint = "https://api.trongrid.io/v1/accounts/${a.address}/trc20/balance?limit=200" + (cursor?.let { "&fingerprint=" + java.net.URLEncoder.encode(it, "UTF-8") } ?: "")
-            val tokens = if (pages == 1 && row.has("trc20")) JSONObject().put("data", row.getJSONArray("trc20")) else JSONObject(http.get(endpoint, headers))
-            if (!tokens.optBoolean("success", true)) throw ApiException("api.trongrid.io", tokens.optInt("statusCode", 502))
-            val list = tokens.getJSONArray("data")
+        val pending = linkedMapOf<String, String>()
+        val usdt = "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t"
+
+        fun readBalances(list: JSONArray) {
             for (i in 0 until list.length()) {
                 val balances = list.getJSONObject(i)
                 for (contract in balances.keys()) {
                     try {
-                    // Known mainnet Tether identity avoids three extra requests for every refresh.
-                    val knownUsdt = contract == "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t"
-                    val decimals = if (knownUsdt) 6 else BigInteger(tronConstant(a.address, contract, "decimals()", headers), 16).checkedInt()
-                    val symbol = if (knownUsdt) "USDT" else abiString(tronConstant(a.address, contract, "symbol()", headers))
-                    val name = if (knownUsdt) "Tether USD" else abiString(tronConstant(a.address, contract, "name()", headers))
-                    assets += token(a, contract, symbol, name, rawAmount(balances.getString(contract), decimals), decimals)
-                    } catch (e: CancellationException) { throw e } catch (e: Exception) { warnings += e.message ?: "TRC-20 query failed" }
+                        pending[contract] = balances.getString(contract)
+                    } catch (e: Exception) {
+                        warnings += e.message ?: "TRC-20 balance unavailable"
+                    }
                 }
             }
-            val next = tokens.optJSONObject("meta")?.optJSONObject("links")?.optString("next").orEmpty()
-            cursor = if (next.isNotEmpty()) tokens.getJSONObject("meta").getString("fingerprint") else null
-        } while (cursor != null)
-        return AccountSnapshot(assets.distinctBy { it.id }, warning = warnings.distinct().take(3).takeIf { it.isNotEmpty() }?.joinToString("\n"), complete = warnings.isEmpty())
-        } catch (e: CancellationException) { throw e }
-        catch (e: Exception) { return AccountSnapshot(assets.distinctBy { it.id }, warning = e.message ?: "TRON token query failed", complete = false) }
+        }
+
+        var keyRejected = false
+        try {
+            val inline = row.optJSONArray("trc20")
+            if (inline != null) {
+                readBalances(inline)
+            } else {
+                var cursor: String? = null
+                var pages = 0
+                do {
+                    check(++pages <= 100) { "TRON token pagination limit reached" }
+                    val suffix = cursor?.let { "&fingerprint=" + java.net.URLEncoder.encode(it, "UTF-8") }.orEmpty()
+                    val tokens = readTronIndex("$endpoint/trc20/balance?limit=200$suffix", headers)
+                    readBalances(tokens.getJSONArray("data"))
+                    val meta = tokens.optJSONObject("meta")
+                    cursor = if (meta?.optJSONObject("links")?.optString("next").isNullOrEmpty()) null
+                        else meta!!.getString("fingerprint")
+                } while (cursor != null)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            warnings += e.message ?: "TRC-20 balance query failed"
+            keyRejected = e.isTronRequestLimited()
+        }
+
+        pending.remove(usdt)?.let { raw ->
+            try {
+                assets += token(a, usdt, "USDT", "Tether USD", rawAmount(raw, 6), 6)
+            } catch (e: Exception) {
+                warnings += e.message ?: "Invalid TRC-20 USDT balance"
+            }
+        }
+        for ((contract, raw) in pending) {
+            try {
+                val meta = tronMetadata(contract) {
+                    if (keyRejected) error("TRON token metadata deferred by provider limit")
+                    val decimals = BigInteger(tronConstant(a.address, contract, "decimals()", headers), 16).checkedInt()
+                    val symbol = abiString(tronConstant(a.address, contract, "symbol()", headers))
+                    val name = abiString(tronConstant(a.address, contract, "name()", headers))
+                    TronTokenMeta(symbol, name, decimals)
+                }
+                assets += token(a, contract, meta.symbol, meta.name, rawAmount(raw, meta.decimals), meta.decimals)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                warnings += e.message ?: "TRC-20 query failed"
+                if (e.isTronRequestLimited()) keyRejected = true
+            }
+        }
+
+        val trc10 = row.optJSONArray("assetV2") ?: JSONArray()
+        for (i in 0 until trc10.length()) {
+            try {
+                val entry = trc10.getJSONObject(i)
+                val id = entry.getString("key")
+                val assetId = "trc10:$id"
+                val meta = tronMetadata(assetId) {
+                    if (keyRejected) error("TRON token metadata deferred by provider limit")
+                    val body = JSONObject().put("value", id)
+                    val result = JSONObject(http.post("https://api.trongrid.io/wallet/getassetissuebyid", body.toString(), headers))
+                    check(result.has("name") || result.has("abbr")) { "TRC-10 metadata unavailable" }
+                    fun decoded(field: String) = runCatching { result.getString(field).unhex().toString(Charsets.UTF_8) }.getOrDefault(id)
+                    TronTokenMeta(decoded("abbr"), decoded("name"), result.optInt("precision", 0))
+                }
+                assets += token(a, assetId, meta.symbol, meta.name, rawAmount(entry.getString("value"), meta.decimals), meta.decimals)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                warnings += e.message ?: "TRC-10 query failed"
+                if (e.isTronRequestLimited()) keyRejected = true
+            }
+        }
+
+        return AccountSnapshot(
+            assets.distinctBy { it.id },
+            warning = warnings.distinct().take(3).takeIf { it.isNotEmpty() }?.joinToString("\n"),
+            complete = warnings.isEmpty()
+        )
     }
+
+    private suspend fun readTronIndex(url: String, headers: Map<String, String>): JSONObject {
+        val response = JSONObject(http.get(url, headers))
+        if (!response.optBoolean("success", true)) throw ApiException("api.trongrid.io", response.optInt("statusCode", 502))
+        return response
+    }
+
+    private fun Exception.isTronRequestLimited() = this is ApiException && status in listOf(401, 403, 429)
+
     private suspend fun tronConstant(owner: String, contract: String, selector: String, headers: Map<String, String>): String {
         val body = JSONObject().put("owner_address", owner).put("contract_address", contract).put("function_selector", selector).put("visible", true)
         delay(250)
