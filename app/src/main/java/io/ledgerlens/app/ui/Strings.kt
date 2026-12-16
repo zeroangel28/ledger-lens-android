@@ -21,7 +21,6 @@ class Strings(private val language: String) {
             "walletEstimate" to listOf("錢包總估值", "钱包总估值", "Wallet estimate"),
             "walletPartial" to listOf("部分錢包估值", "部分钱包估值", "Partial wallet estimate"),
             "walletEmpty" to listOf("尚無錢包估值", "暂无钱包估值", "Wallet estimate unavailable"),
-            "home" to listOf("首頁", "首页", "Home"),
             "market" to listOf("報價", "报价", "Market"),
             "watchlist" to listOf("自選資產", "自选资产", "Watchlist"),
             "editWatchlist" to listOf("新增／移除資產", "添加／移除资产", "Edit watchlist"),

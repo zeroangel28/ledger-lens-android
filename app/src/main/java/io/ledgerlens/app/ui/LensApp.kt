@@ -61,7 +61,7 @@ private fun timestamp(at: Long?) = if (at == null || at == 0L) "—" else Simple
     onMarketOpened: () -> Unit = {}
 ) {
     val s = remember(state.preferences.language) { Strings(state.preferences.language) }
-    var tab by rememberSaveable { mutableIntStateOf(0) }
+    var tab by rememberSaveable { mutableIntStateOf(5) }
     var connect by rememberSaveable { mutableStateOf(false) }
     var preview by rememberSaveable { mutableStateOf(false) }
     var details by remember { mutableStateOf<Asset?>(null) }
@@ -70,14 +70,12 @@ private fun timestamp(at: Long?) = if (at == null || at == 0L) "—" else Simple
     var receivingAsset by rememberSaveable { mutableStateOf<String?>(null) }
     var historyOpen by rememberSaveable { mutableStateOf(false) }
     val destinations = listOf(
-        Triple(0, "home", Icons.Outlined.Home),
         Triple(5, "holdings", Icons.Outlined.AccountBalanceWallet),
         Triple(1, "accounts", Icons.Outlined.Link),
         Triple(2, "settings", Icons.Outlined.Settings)
     )
     LaunchedEffect(tab) {
-        if (tab == 3) tab = 0
-        if (tab == 5) onMarketOpened()
+        if (destinations.none { it.first == tab }) tab = 5
     }
     val shown = if (preview) demoState().copy(preferences = state.preferences) else state
     Scaffold(
@@ -89,14 +87,15 @@ private fun timestamp(at: Long?) = if (at == null || at == 0L) "—" else Simple
         } },
         bottomBar = { NavigationBar {
             destinations.forEach { (id, key, icon) ->
-                NavigationBarItem(selected = tab == id, onClick = { tab = id }, icon = { Icon(icon, null) }, label = { Text(s[key]) })
+                NavigationBarItem(selected = tab == id, onClick = {
+                    if (id == 5 && tab != id) onMarketOpened()
+                    tab = id
+                }, icon = { Icon(icon, null) }, label = { Text(s[key]) })
             }
         } }
     ) { padding ->
         Box(Modifier.padding(padding).fillMaxSize(), contentAlignment = Alignment.TopCenter) {
             when (tab) {
-                0, 3 -> WalletHome(state, s, onPrices, onRefresh, { connect = true },
-                    Modifier.widthIn(max = 840.dp).fillMaxWidth())
                 5 -> Overview(shown, s, preview, { preview = !preview }, { connect = true }, onPrices, { tab = 2 },
                     { details = it }, Modifier.widthIn(max = 840.dp).fillMaxWidth(), onRefresh,
                     onHistory = { historyOpen = true; onHistory() })
@@ -138,36 +137,6 @@ private fun timestamp(at: Long?) = if (at == null || at == 0L) "—" else Simple
     }
     remove?.let { a -> AlertDialog(onDismissRequest = { remove = null }, title = { Text(s["remove"]) }, text = { Text(a.name + "\n\n" + s["removeBody"]) }, confirmButton = { TextButton(onClick = { onRemove(a.id); remove = null }) { Text(s["remove"]) } }, dismissButton = { TextButton(onClick = { remove = null }) { Text(s["cancel"]) } }) }
     state.message?.let { message -> AlertDialog(onDismissRequest = onDismiss, title = { Text("Ledger Lens") }, text = { Text(s.explain(message)) }, confirmButton = { TextButton(onClick = onDismiss) { Text(s["close"]) } }) }
-}
-
-@Composable
-private fun WalletHome(
-    state: PortfolioState,
-    s: Strings,
-    onPrices: () -> Unit,
-    onRefresh: () -> Unit,
-    onConnect: () -> Unit,
-    modifier: Modifier
-) {
-    LazyColumn(modifier, contentPadding = PaddingValues(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        if (state.accounts.isEmpty()) {
-            item { Button(onClick = onConnect) { Text(s["connect"]) } }
-        } else {
-            item {
-                FilledTonalButton(onClick = onPrices, enabled = !state.priceBusy, modifier = Modifier.fillMaxWidth()) {
-                    Text(s[if (state.priceBusy) "updating" else "refreshPrices"])
-                }
-            }
-            item {
-                OutlinedButton(onClick = onRefresh, enabled = !state.busy, modifier = Modifier.fillMaxWidth()) {
-                    Text(s["refreshHoldings"])
-                }
-            }
-        }
-        state.priceError?.let { error ->
-            item { Notice(s["priceError"] + "\n" + s.explain(error), Icons.Outlined.CloudOff) }
-        }
-    }
 }
 
 @Composable

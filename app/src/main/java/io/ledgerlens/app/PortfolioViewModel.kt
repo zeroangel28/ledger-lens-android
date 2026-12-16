@@ -93,10 +93,8 @@ class PortfolioViewModel(app: Application): AndroidViewModel(app) {
         }
     }
     fun refreshPrices() { viewModelScope.launch { refreshQuotes() } }
-    private var marketOpened = false
 
     fun openMarket() {
-        marketOpened = true
         viewModelScope.launch { refreshQuotes(waitForCurrent = true) }
     }
 
@@ -138,8 +136,7 @@ class PortfolioViewModel(app: Application): AndroidViewModel(app) {
         try {
             val current = mutableState.value
             val assets = current.assets
-            val watch = if (marketOpened) setOf(WatchCoin.ADA, WatchCoin.NIGHT, WatchCoin.ETH) else emptySet()
-            if (assets.isEmpty() && watch.isEmpty()) return
+            val watch = setOf(WatchCoin.ADA, WatchCoin.NIGHT, WatchCoin.ETH)
             mutableState.update { it.copy(priceBusy = true) }
             val batch = prices.prices(assets, watch)
             mutableState.update { s -> s.copy(snapshots = s.snapshots.mapValues { (_, snapshot) -> snapshot.copy(assets = snapshot.assets.map { a -> a.copy(quote = batch.quotes[a.id] ?: a.quote?.copy(state = QuoteState.STALE)) }) }, priceError = batch.error, updatedAt = System.currentTimeMillis(), spotMarkets = prices.cache,
