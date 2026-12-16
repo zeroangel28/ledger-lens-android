@@ -424,4 +424,10 @@ fun demoState(): PortfolioState {
     return PortfolioState(accounts, snapshots, updatedAt = now)
 }
 @Preview(showBackground = true, widthDp = 390, heightDp = 844)
-@Composable private fun PortfolioPreview() { LensTheme("dark") { Overview(demoState(), Strings("zh-TW"), true, {}, {}, {}, {}, {}, Modifier.fillMaxWidth()) } }
+@Composable
+private fun PortfolioPreview() {
+    LensTheme("dark") {
+        Overview(demoState(), Strings("zh-TW"), true, {}, {}, {}, {}, {}, Modifier.fillMaxWidth(),
+            onHoldings = {}, onHistory = {})
+    }
+}
