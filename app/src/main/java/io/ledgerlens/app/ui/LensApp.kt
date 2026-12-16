@@ -1,8 +1,5 @@
 package io.ledgerlens.app.ui
 
-import androidx.compose.foundation.clickable
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -60,8 +57,7 @@ private fun timestamp(at: Long?) = if (at == null || at == 0L) "—" else Simple
     priceAlerts: PriceAlertStatus = PriceAlertStatus(), onPriceAlerts: (PriceAlertSettings) -> Unit = {}, onTestNotification: () -> Unit = {}, onNotificationSettings: () -> Unit = {},
     history: PortfolioHistory = PortfolioHistory(), onHistory: () -> Unit = {}, backgroundHealth: BackgroundHealth = BackgroundHealth(),
     onBatterySettings: () -> Unit = {}, onBatteryOptimizationSettings: () -> Unit = {}, onBackgroundTest: () -> Unit = {},
-    onMarketOpened: () -> Unit = {}, onSavings: () -> Unit = {},
-    homeContent: @Composable (Modifier) -> Unit = { Text("Ledger Lens", modifier = it.padding(24.dp)) }
+    onMarketOpened: () -> Unit = {}
 ) {
     val s = remember(state.preferences.language) { Strings(state.preferences.language) }
     var tab by rememberSaveable { mutableIntStateOf(0) }
@@ -71,11 +67,9 @@ private fun timestamp(at: Long?) = if (at == null || at == 0L) "—" else Simple
     var remove by remember { mutableStateOf<Account?>(null) }
     var receiving by rememberSaveable { mutableStateOf<String?>(null) }
     var receivingAsset by rememberSaveable { mutableStateOf<String?>(null) }
-    var menuOpen by rememberSaveable { mutableStateOf(false) }
     var historyOpen by rememberSaveable { mutableStateOf(false) }
     val destinations = listOf(
         Triple(0, "home", Icons.Outlined.Home),
-        Triple(4, "savings", Icons.Outlined.Savings),
         Triple(5, "holdings", Icons.Outlined.AccountBalanceWallet),
         Triple(1, "accounts", Icons.Outlined.Link),
         Triple(2, "settings", Icons.Outlined.Settings)
@@ -85,65 +79,34 @@ private fun timestamp(at: Long?) = if (at == null || at == 0L) "—" else Simple
         if (tab == 5) onMarketOpened()
     }
     val shown = if (preview) demoState().copy(preferences = state.preferences) else state
-    if (menuOpen) {
-        Dialog(onDismissRequest = { menuOpen = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-            Row(Modifier.fillMaxSize()) {
-                Surface(
-                    Modifier.widthIn(max = 360.dp).fillMaxWidth(0.82f).fillMaxHeight(),
-                    shape = RoundedCornerShape(topEnd = 24.dp, bottomEnd = 24.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainer
-                ) {
-                    Column(Modifier.verticalScroll(rememberScrollState()).padding(12.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("Ledger Lens", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f).padding(12.dp))
-                            IconButton(onClick = { menuOpen = false }) { Icon(Icons.Outlined.Close, s["close"]) }
-                        }
-                        for ((id, key, icon) in destinations.filter { it.first == 0 || it.first == 4 }) NavigationDrawerItem(
-                            label = { Text(s[key]) },
-                            icon = { Icon(icon, null) },
-                            selected = tab == id,
-                            onClick = {
-                                menuOpen = false
-                                if (id == 4) onSavings() else tab = id
-                            }
-                        )
+    Scaffold(
+        topBar = { Column {
+            TopAppBar(title = { Column { Text("Ledger Lens", fontWeight = FontWeight.Bold); Text(s["watchOnly"], style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) } }, actions = {
+                if (tab == 0 && state.accounts.isNotEmpty()) {
+                    IconButton(onClick = { historyOpen = true; onHistory() }) {
+                        Icon(Icons.Outlined.ShowChart, s["historyTitle"])
                     }
                 }
-                Box(Modifier.weight(1f).fillMaxHeight().clickable(onClickLabel = s["close"]) { menuOpen = false })
+                IconButton(onClick = { onPreferences(state.preferences.copy(privacy = !state.preferences.privacy)) }) { Icon(if (state.preferences.privacy) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff, s[if (state.preferences.privacy) "reveal" else "private"]) }
+            })
+            if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        } },
+        bottomBar = { NavigationBar {
+            destinations.forEach { (id, key, icon) ->
+                NavigationBarItem(selected = tab == id, onClick = { tab = id }, icon = { Icon(icon, null) }, label = { Text(s[key]) })
+            }
+        } }
+    ) { padding ->
+        Box(Modifier.padding(padding).fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+            when (tab) {
+                0, 3 -> WalletHome(state, s, onPrices, onRefresh, { connect = true },
+                    Modifier.widthIn(max = 840.dp).fillMaxWidth())
+                5 -> Overview(shown, s, preview, { preview = !preview }, { connect = true }, onPrices, { tab = 2 }, { details = it }, Modifier.widthIn(max = 840.dp).fillMaxWidth(), onRefresh)
+                1 -> Accounts(state, s, { connect = true }, { remove = it }, Modifier.widthIn(max = 840.dp).fillMaxWidth(), onRefresh, { receiving = it.id; receivingAsset = null }, onStatus)
+                else -> Settings(state.preferences, s, onPreferences, Modifier.widthIn(max = 840.dp).fillMaxWidth(), priceAlerts, onPriceAlerts, onTestNotification, onNotificationSettings, backgroundHealth, onBatterySettings, onBatteryOptimizationSettings, onBackgroundTest)
             }
         }
     }
-        Scaffold(
-            topBar = { Column {
-                TopAppBar(navigationIcon = {
-                    IconButton(onClick = { menuOpen = true }) {
-                        Icon(Icons.Outlined.Menu, s["openMenu"])
-                    }
-                }, title = { Column { Text("Ledger Lens", fontWeight = FontWeight.Bold); Text(s["watchOnly"], style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) } }, actions = {
-                    if (tab == 0 && state.accounts.isNotEmpty()) {
-                        IconButton(onClick = { historyOpen = true; onHistory() }) {
-                            Icon(Icons.Outlined.ShowChart, s["historyTitle"])
-                        }
-                    }
-                    IconButton(onClick = { onPreferences(state.preferences.copy(privacy = !state.preferences.privacy)) }) { Icon(if (state.preferences.privacy) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff, s[if (state.preferences.privacy) "reveal" else "private"]) }
-                })
-                if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-            } },
-            bottomBar = { NavigationBar {
-                destinations.filter { it.first != 4 }.forEach { (id, key, icon) ->
-                    NavigationBarItem(selected = tab == id, onClick = { tab = id }, icon = { Icon(icon, null) }, label = { Text(s[key]) })
-                }
-            } }
-        ) { padding ->
-            Box(Modifier.padding(padding).fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-                when (tab) {
-                    0, 3 -> homeContent(Modifier.fillMaxSize())
-                    5 -> Overview(shown, s, preview, { preview = !preview }, { connect = true }, onPrices, { tab = 2 }, { details = it }, Modifier.widthIn(max = 840.dp).fillMaxWidth(), onRefresh)
-                    1 -> Accounts(state, s, { connect = true }, { remove = it }, Modifier.widthIn(max = 840.dp).fillMaxWidth(), onRefresh, { receiving = it.id; receivingAsset = null }, onStatus)
-                    else -> Settings(state.preferences, s, onPreferences, Modifier.widthIn(max = 840.dp).fillMaxWidth(), priceAlerts, onPriceAlerts, onTestNotification, onNotificationSettings, backgroundHealth, onBatterySettings, onBatteryOptimizationSettings, onBackgroundTest)
-                }
-            }
-        }
     if (historyOpen) ModalBottomSheet(onDismissRequest = { historyOpen = false }) {
         Column(Modifier.padding(16.dp).verticalScroll(rememberScrollState())) {
             HistoryChartCard(history, state.preferences.privacy, s, onHistory)
@@ -177,6 +140,52 @@ private fun timestamp(at: Long?) = if (at == null || at == 0L) "—" else Simple
     }
     remove?.let { a -> AlertDialog(onDismissRequest = { remove = null }, title = { Text(s["remove"]) }, text = { Text(a.name + "\n\n" + s["removeBody"]) }, confirmButton = { TextButton(onClick = { onRemove(a.id); remove = null }) { Text(s["remove"]) } }, dismissButton = { TextButton(onClick = { remove = null }) { Text(s["cancel"]) } }) }
     state.message?.let { message -> AlertDialog(onDismissRequest = onDismiss, title = { Text("Ledger Lens") }, text = { Text(s.explain(message)) }, confirmButton = { TextButton(onClick = onDismiss) { Text(s["close"]) } }) }
+}
+
+@Composable
+private fun WalletHome(
+    state: PortfolioState,
+    s: Strings,
+    onPrices: () -> Unit,
+    onRefresh: () -> Unit,
+    onConnect: () -> Unit,
+    modifier: Modifier
+) {
+    LazyColumn(modifier, contentPadding = PaddingValues(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        item {
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
+                Column(Modifier.padding(24.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(s[if (state.valuationComplete) "walletEstimate" else "walletPartial"])
+                    Text(
+                        when {
+                            state.preferences.privacy -> "••••"
+                            !state.hasKnownValuation -> "—"
+                            else -> money(state.total) + " USDT"
+                        },
+                        style = MaterialTheme.typography.headlineLarge
+                    )
+                    Text(s[if (state.hasKnownValuation) "spot" else "walletEmpty"], style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        }
+        if (state.accounts.isEmpty()) {
+            item { Button(onClick = onConnect) { Text(s["connect"]) } }
+        } else {
+            item {
+                FilledTonalButton(onClick = onPrices, enabled = !state.priceBusy, modifier = Modifier.fillMaxWidth()) {
+                    Text(s[if (state.priceBusy) "updating" else "refreshPrices"])
+                }
+            }
+            item {
+                OutlinedButton(onClick = onRefresh, enabled = !state.busy, modifier = Modifier.fillMaxWidth()) {
+                    Text(s["refreshHoldings"])
+                }
+            }
+        }
+        state.priceError?.let { error ->
+            item { Notice(s["priceError"] + "\n" + s.explain(error), Icons.Outlined.CloudOff) }
+        }
+    }
 }
 
 @Composable private fun Overview(state: PortfolioState, s: Strings, preview: Boolean, onPreview: () -> Unit, onConnect: () -> Unit, onRefresh: () -> Unit, onFilter: () -> Unit, onAsset: (Asset) -> Unit, modifier: Modifier, onHoldings: () -> Unit = {}) {

@@ -16,23 +16,18 @@ import java.math.BigDecimal
 
 class RecoveryUiTest {
     @get:Rule val compose = createComposeRule()
-    @Test fun holdingsShowRateAndSideMenuOpensSavings() {
-        var opened = false
+    @Test fun walletHomeAndHoldingsHaveSeparateContent() {
         compose.setContent {
             LensTheme("dark") {
                 LensApp(PortfolioState(), emptyList(), null, {}, {}, {}, {}, {},
-                    { _, _, _ -> }, {}, {}, {}, {}, onSavings = { opened = true })
+                    { _, _, _ -> }, {}, {}, {}, {})
             }
         }
+        compose.onNodeWithText("錢包總估值").assertIsDisplayed()
+        compose.onNodeWithText("存錢").assertDoesNotExist()
         compose.onNodeWithText("ADA／NIGHT 參考匯率").assertDoesNotExist()
-        compose.onNodeWithText("報價").assertDoesNotExist()
         compose.onNodeWithText("持有資產").performClick()
         compose.onNodeWithText("ADA／NIGHT 參考匯率").assertIsDisplayed()
-        compose.onNodeWithText("自選資產").assertDoesNotExist()
-        compose.onNodeWithText("存錢").assertDoesNotExist()
-        compose.onNodeWithContentDescription("開啟側邊選單").performClick()
-        compose.onNodeWithText("存錢").assertIsDisplayed().performClick()
-        compose.runOnIdle { assertEquals(true, opened) }
     }
 
     private fun scrollToText(text: String, substring: Boolean = false): SemanticsNodeInteraction {
