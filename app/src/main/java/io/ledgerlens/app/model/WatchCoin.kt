@@ -7,17 +7,17 @@ enum class WatchCoin(val label: String) {
     NIGHT("NIGHT"), ADA("ADA"), ETH("ETH"), BTC("BTC"), TRX("TRX (TRON)"), USDT("USDT")
 }
 
-data class AdaNightRate(val nightPerAda: BigDecimal, val adaPerNight: BigDecimal, val at: Long)
+data class ReferenceRate(val quotePerBase: BigDecimal, val basePerQuote: BigDecimal, val at: Long)
 
-fun adaNightRate(quotes: Map<WatchCoin, Quote>): AdaNightRate? {
-    val ada = quotes[WatchCoin.ADA] ?: return null
-    val night = quotes[WatchCoin.NIGHT] ?: return null
-    if (ada.state != QuoteState.LIVE || night.state != QuoteState.LIVE ||
-        ada.price.signum() <= 0 || night.price.signum() <= 0 || ada.at != night.at
+fun referenceRate(quotes: Map<WatchCoin, Quote>, base: WatchCoin, counter: WatchCoin): ReferenceRate? {
+    val baseQuote = quotes[base] ?: return null
+    val counterQuote = quotes[counter] ?: return null
+    if (baseQuote.state != QuoteState.LIVE || counterQuote.state != QuoteState.LIVE ||
+        baseQuote.price.signum() <= 0 || counterQuote.price.signum() <= 0 || baseQuote.at != counterQuote.at
     ) return null
-    return AdaNightRate(
-        ada.price.divide(night.price, MathContext.DECIMAL64),
-        night.price.divide(ada.price, MathContext.DECIMAL64),
-        ada.at
+    return ReferenceRate(
+        baseQuote.price.divide(counterQuote.price, MathContext.DECIMAL64),
+        counterQuote.price.divide(baseQuote.price, MathContext.DECIMAL64),
+        baseQuote.at
     )
 }

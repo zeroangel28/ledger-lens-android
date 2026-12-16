@@ -12,6 +12,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ShowChart
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -82,11 +83,6 @@ private fun timestamp(at: Long?) = if (at == null || at == 0L) "—" else Simple
     Scaffold(
         topBar = { Column {
             TopAppBar(title = { Column { Text("Ledger Lens", fontWeight = FontWeight.Bold); Text(s["watchOnly"], style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) } }, actions = {
-                if (tab == 0 && state.accounts.isNotEmpty()) {
-                    IconButton(onClick = { historyOpen = true; onHistory() }) {
-                        Icon(Icons.Outlined.ShowChart, s["historyTitle"])
-                    }
-                }
                 IconButton(onClick = { onPreferences(state.preferences.copy(privacy = !state.preferences.privacy)) }) { Icon(if (state.preferences.privacy) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff, s[if (state.preferences.privacy) "reveal" else "private"]) }
             })
             if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -101,7 +97,9 @@ private fun timestamp(at: Long?) = if (at == null || at == 0L) "—" else Simple
             when (tab) {
                 0, 3 -> WalletHome(state, s, onPrices, onRefresh, { connect = true },
                     Modifier.widthIn(max = 840.dp).fillMaxWidth())
-                5 -> Overview(shown, s, preview, { preview = !preview }, { connect = true }, onPrices, { tab = 2 }, { details = it }, Modifier.widthIn(max = 840.dp).fillMaxWidth(), onRefresh)
+                5 -> Overview(shown, s, preview, { preview = !preview }, { connect = true }, onPrices, { tab = 2 },
+                    { details = it }, Modifier.widthIn(max = 840.dp).fillMaxWidth(), onRefresh,
+                    onHistory = { historyOpen = true; onHistory() })
                 1 -> Accounts(state, s, { connect = true }, { remove = it }, Modifier.widthIn(max = 840.dp).fillMaxWidth(), onRefresh, { receiving = it.id; receivingAsset = null }, onStatus)
                 else -> Settings(state.preferences, s, onPreferences, Modifier.widthIn(max = 840.dp).fillMaxWidth(), priceAlerts, onPriceAlerts, onTestNotification, onNotificationSettings, backgroundHealth, onBatterySettings, onBatteryOptimizationSettings, onBackgroundTest)
             }
@@ -152,22 +150,6 @@ private fun WalletHome(
     modifier: Modifier
 ) {
     LazyColumn(modifier, contentPadding = PaddingValues(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        item {
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
-                Column(Modifier.padding(24.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(s[if (state.valuationComplete) "walletEstimate" else "walletPartial"])
-                    Text(
-                        when {
-                            state.preferences.privacy -> "••••"
-                            !state.hasKnownValuation -> "—"
-                            else -> money(state.total) + " USDT"
-                        },
-                        style = MaterialTheme.typography.headlineLarge
-                    )
-                    Text(s[if (state.hasKnownValuation) "spot" else "walletEmpty"], style = MaterialTheme.typography.bodyMedium)
-                }
-            }
-        }
         if (state.accounts.isEmpty()) {
             item { Button(onClick = onConnect) { Text(s["connect"]) } }
         } else {
@@ -188,14 +170,43 @@ private fun WalletHome(
     }
 }
 
-@Composable private fun Overview(state: PortfolioState, s: Strings, preview: Boolean, onPreview: () -> Unit, onConnect: () -> Unit, onRefresh: () -> Unit, onFilter: () -> Unit, onAsset: (Asset) -> Unit, modifier: Modifier, onHoldings: () -> Unit = {}) {
+@Composable
+private fun WalletValuationCard(state: PortfolioState, s: Strings, onHistory: () -> Unit) {
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
+        Column(Modifier.padding(24.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(s[if (state.valuationComplete) "walletEstimate" else "walletPartial"], Modifier.weight(1f))
+                if (state.accounts.isNotEmpty()) {
+                    IconButton(onClick = onHistory) {
+                        Icon(Icons.AutoMirrored.Outlined.ShowChart, s["historyTitle"])
+                    }
+                }
+            }
+            Text(
+                when {
+                    state.preferences.privacy -> "••••"
+                    !state.hasKnownValuation -> "—"
+                    else -> money(state.total) + " USDT"
+                },
+                style = MaterialTheme.typography.headlineLarge
+            )
+            Text(s[if (state.hasKnownValuation) "spot" else "walletEmpty"], style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+}
+
+@Composable private fun Overview(state: PortfolioState, s: Strings, preview: Boolean, onPreview: () -> Unit, onConnect: () -> Unit, onRefresh: () -> Unit, onFilter: () -> Unit, onAsset: (Asset) -> Unit, modifier: Modifier, onHoldings: () -> Unit, onHistory: () -> Unit) {
     var chain by rememberSaveable { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()
     LaunchedEffect(preview) { listState.scrollToItem(0) }
     val assets = state.visible.filter { chain == null || it.chain.name == chain }
     LazyColumn(modifier, state = listState, contentPadding = PaddingValues(24.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+        if (!preview) item { WalletValuationCard(state, s, onHistory) }
         if (preview) item { Notice(s["demoNotice"], Icons.Outlined.Info); TextButton(onClick = onPreview) { Text(s["exitDemo"]) } }
-        if (!preview) item { AdaNightCard(state, s) }
+        if (!preview) {
+            item { ReferenceRateCard(state, s, s["adaNightRate"], WatchCoin.ADA, WatchCoin.NIGHT) }
+            item { ReferenceRateCard(state, s, s["adaEthRate"], WatchCoin.ADA, WatchCoin.ETH) }
+        }
         if (!preview && state.accounts.isEmpty()) item {
             TextButton(onClick = onRefresh, enabled = !state.priceBusy) { Text(s["marketRefresh"]) }
         }

@@ -23,11 +23,12 @@ class RecoveryUiTest {
                     { _, _, _ -> }, {}, {}, {}, {})
             }
         }
-        compose.onNodeWithText("錢包總估值").assertIsDisplayed()
-        compose.onNodeWithText("存錢").assertDoesNotExist()
+        compose.onNodeWithText("錢包總估值").assertDoesNotExist()
         compose.onNodeWithText("ADA／NIGHT 參考匯率").assertDoesNotExist()
         compose.onNodeWithText("持有資產").performClick()
-        compose.onNodeWithText("ADA／NIGHT 參考匯率").assertIsDisplayed()
+        compose.onNodeWithText("錢包總估值").assertIsDisplayed()
+        scrollToText("ADA／NIGHT 參考匯率").assertIsDisplayed()
+        scrollToText("ADA／ETH 參考匯率").assertIsDisplayed()
     }
 
     private fun scrollToText(text: String, substring: Boolean = false): SemanticsNodeInteraction {
