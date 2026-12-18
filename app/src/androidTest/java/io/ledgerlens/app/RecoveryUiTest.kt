@@ -59,6 +59,19 @@ class RecoveryUiTest {
         compose.onNodeWithText("下次可同步持倉", substring = true).assertDoesNotExist()
         capture("recovery-cardano.png")
     }
+    @Test fun settingsDisplayInstalledVersion() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val version = context.packageManager.getPackageInfo(context.packageName, 0).versionName
+        compose.setContent {
+            LensTheme("system") {
+                LensApp(PortfolioState(), emptyList(), null, {}, {}, {}, {}, {},
+                    { _, _, _ -> }, {}, {}, {}, {})
+            }
+        }
+        compose.onNodeWithText("設定").performClick()
+        scrollToText("Ledger Lens · v$version").performScrollTo().assertIsDisplayed()
+    }
+
     @Test fun settingsSaveTronGridKeyAndExplainCardanoRefresh() {
         var saved = Preferences()
         compose.setContent {

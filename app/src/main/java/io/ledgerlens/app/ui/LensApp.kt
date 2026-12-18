@@ -33,6 +33,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.ledgerlens.app.BuildConfig
 import io.ledgerlens.app.ledger.NearbyLedger
 import io.ledgerlens.app.model.*
 import java.math.BigDecimal
@@ -331,7 +332,12 @@ private fun WalletValuationCard(state: PortfolioState, s: Strings, onHistory: ()
                 Button(onClick = { onChange(p.copy(scanGap = gap.toInt(), scanMax = max.toInt())) }, enabled = valid) { Text(s["save"]) }
             }
         }
-        item { Section(s["security"]) { Text(s["securityHint"], style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant); Text("Ledger Lens · v0.4.1", style = MaterialTheme.typography.labelMedium) } }
+        item {
+            Section(s["security"]) {
+                Text(s["securityHint"], style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Ledger Lens · v${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.labelMedium)
+            }
+        }
     }
 }
 
