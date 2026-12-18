@@ -150,6 +150,7 @@ class Strings(private val language: String) {
             "total" to listOf("資產總值", "资产总值", "TOTAL PORTFOLIO"),
             "knownSubtotal" to listOf("已取得資料的估值", "已取得数据的估值", "VALUE OF AVAILABLE DATA"),
             "unknownBalance" to listOf("餘額尚未取得", "余额尚未获取", "Balance unavailable"),
+            "paxgUnverified" to listOf("部分 ETH 帳戶無法確認 PAXG 餘額，數量可能過期。請至「帳戶」查看詳情。", "部分 ETH 账户无法确认 PAXG 余额，数量可能过期。请到「账户」查看详情。", "PAXG balances may be outdated for some ETH accounts. See Accounts for details."),
             "partialSync" to listOf("部分查詢未完成，已取得資料與上次持倉保留", "部分查询未完成，已取得数据与上次持仓保留", "Partial sync; available data and previous holdings retained"),
             "tronLimited" to listOf("TronGrid 拒絕或限制查詢。請在設定填入有效的 TronGrid API key，儲存後稍候再更新。", "TronGrid 拒绝或限制查询。请在设置填写有效的 TronGrid API key，保存后稍候再更新。", "TronGrid restricted this query. Add a valid TronGrid API key in Settings, save, then retry after the cooldown."),
             "binanceUnavailable" to listOf("無法取得 Binance 現貨報價；這不代表價格為零。請稍後更新並確認網路能連接 Binance。", "无法获取 Binance 现货报价；这不代表价格为零。请稍后更新并确认网络能连接 Binance。", "Binance Spot is unavailable; this does not mean the price is zero. Retry later and check network access to Binance."),

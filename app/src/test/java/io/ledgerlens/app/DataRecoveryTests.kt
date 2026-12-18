@@ -76,6 +76,33 @@ class DataRecoveryTests {
         assertTrue(isVisible(paxg.copy(quote = quote), Preferences(hideZeroValue = true)))
     }
 
+    @Test fun paxgContractOverridesPositiveIndexAndClearsSpentBalance() = runBlocking {
+        val owner = account(Chain.ETH).copy(address = "0x" + "b".repeat(40))
+        var raw = "400000000000000000"
+        val http = FakeHttp { url, body, _ ->
+            if (url.contains("blockscout")) {
+                """{"items":[{"token":{"type":"ERC-20","address_hash":"$ETH_PAXG_CONTRACT","symbol":"PAXG","decimals":"18"},"value":"200000000000000000"}]}"""
+            } else {
+                val rpc = JSONObject(body!!)
+                when (rpc.getString("method")) {
+                    "eth_getBalance" -> """{"result":"0x0"}"""
+                    "eth_call" -> {
+                        assertEquals("latest", rpc.getJSONArray("params").getString(1))
+                        JSONObject().put("result", "0x" + raw.toBigInteger().toString(16).padStart(64, '0')).toString()
+                    }
+                    else -> error("Unexpected RPC")
+                }
+            }
+        }
+        val balances = ChainBalances(http)
+        val received = balances.fetch(owner, Preferences())
+        val paxg = received.assets.single { it.contract == ETH_PAXG_CONTRACT }
+        assertEquals(BigDecimal("0.400000000000000000"), paxg.quantity)
+        raw = "0"
+        val spent = mergeSnapshot(balances.fetch(owner, Preferences()), received)
+        assertEquals(0, spent.assets.single { it.id == paxg.id }.quantity.signum())
+    }
+
     @Test fun tronUsdtUsesMainnetIdentityAndAccountResponseWithoutExtraCalls() = runBlocking {
         val http = FakeHttp { url, _, headers ->
             assertEquals("test-data-service-key", headers["TRON-PRO-API-KEY"])

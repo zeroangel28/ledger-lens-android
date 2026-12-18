@@ -2,6 +2,8 @@ package io.ledgerlens.app.data
 
 import io.ledgerlens.app.crypto.*
 import io.ledgerlens.app.model.*
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.CancellationException
 import org.json.JSONArray
@@ -88,10 +90,15 @@ class ChainBalances(private val http: Http) {
             }
             throw failure ?: IllegalStateException("BTC providers unavailable")
         }
+        var nextRequestAt = System.nanoTime()
         for (branch in 0..1) {
             var gap = 0; var i = 0
             while (continueReceiveDiscovery(gap, i, branch, a, p) && i < a.discoveryMax(p)) {
                 val address = AddressCodec.btc(a.publicKey, branch, i++)
+                // Space request starts, counting time already spent waiting on the network.
+                val remaining = nextRequestAt - System.nanoTime()
+                if (remaining > 0) delay((remaining + 999_999) / 1_000_000)
+                nextRequestAt = System.nanoTime() + 150_000_000L
                 val data = addressInfo(address)
                 val confirmed = data.getJSONObject("chain_stats"); val pending = data.getJSONObject("mempool_stats")
                 val used = confirmed.getLong("tx_count") + pending.getLong("tx_count") > 0
@@ -99,24 +106,35 @@ class ChainBalances(private val http: Http) {
                 gap = if (used) 0 else gap + 1
                 // Show confirmed holdings. Pending outgoing/incoming are not silently folded in.
                 sum += rawAmount((confirmed.getLong("funded_txo_sum") - confirmed.getLong("spent_txo_sum")).toString(), 8)
-                delay(150)
             }
             if (continueReceiveDiscovery(gap, i, branch, a, p)) capped = true
         }
         return AccountSnapshot(listOf(native(a, sum)), scanLimited = capped, highestUsedReceiveIndex = highestUsed)
     }
-    private suspend fun eth(a: Account, p: Preferences): AccountSnapshot {
+    private suspend fun eth(a: Account, p: Preferences): AccountSnapshot = coroutineScope {
         val body = JSONObject().put("jsonrpc", "2.0").put("id", 1).put("method", "eth_getBalance").put("params", JSONArray(listOf(a.address, "latest")))
         val rpcUrl = if (p.alchemyKey.isBlank()) "https://ethereum-rpc.publicnode.com" else {
             require(p.alchemyKey.matches(Regex("[A-Za-z0-9_-]+"))) { "Invalid Alchemy key" }
             "https://eth-mainnet.g.alchemy.com/v2/${p.alchemyKey}"
         }
-        val data = JSONObject(http.post(rpcUrl, body.toString()))
-        check(!data.has("error")) { "Ethereum balance RPC failed" }
-        val result = data.getString("result")
-        require(result.matches(Regex("0x[0-9a-fA-F]+"))) { "Invalid Ethereum balance response" }
-        val amount = BigInteger(result.removePrefix("0x"), 16).toString()
-        val assets = mutableListOf(native(a, rawAmount(amount, 18)))
+        val nativeBalance = async {
+            val data = JSONObject(http.post(rpcUrl, body.toString()))
+            check(!data.has("error")) { "Ethereum balance RPC failed" }
+            val result = data.getString("result")
+            require(result.matches(Regex("0x[0-9a-fA-F]+"))) { "Invalid Ethereum balance response" }
+            native(a, BigDecimal(BigInteger(result.substring(2), 16), 18))
+        }
+        // A token index can report an old positive balance after another deposit.
+        val paxgBalance = async {
+            try {
+                ethPaxg(a, rpcUrl)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+        }
+        val assets = mutableListOf<Asset>()
         val warnings = mutableListOf<String>()
         try {
             discoverEthTokens(a, p, rpcUrl, assets)
@@ -126,20 +144,16 @@ class ChainBalances(private val http: Http) {
             warnings += e.message ?: "Ethereum token query failed"
         }
 
-        // A token index can lag an on-chain transfer. Check the official PAXG contract
-        // only when discovery did not provide a positive balance for it.
-        if (assets.none { it.contract == ETH_PAXG_CONTRACT && it.quantity.signum() > 0 }) {
-            try {
-                val paxg = ethPaxg(a, rpcUrl)
-                assets.removeAll { it.contract == ETH_PAXG_CONTRACT }
-                if (paxg.quantity.signum() > 0) assets += paxg
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                warnings += "PAXG balance RPC unavailable"
-            }
+        assets.add(0, nativeBalance.await())
+        val paxg = paxgBalance.await()
+        if (paxg == null) {
+            warnings += "PAXG balance RPC unavailable"
+        } else {
+            assets.removeAll { it.contract == ETH_PAXG_CONTRACT }
+            // An explicit zero must override a prior balance even during partial discovery.
+            if (paxg.quantity.signum() > 0 || warnings.isNotEmpty()) assets += paxg
         }
-        return AccountSnapshot(
+        AccountSnapshot(
             assets,
             warning = warnings.takeIf { it.isNotEmpty() }?.joinToString("\n"),
             complete = warnings.isEmpty()
@@ -173,6 +187,10 @@ class ChainBalances(private val http: Http) {
                     val entry = tokens.getJSONObject(i); check(entry.isNull("error")) { "Token balance query failed" }
                     val balance = BigInteger(entry.getString("tokenBalance").removePrefix("0x"), 16)
                     val contract = entry.getString("contractAddress").lowercase()
+                    if (contract == ETH_PAXG_CONTRACT) {
+                        assets += token(a, contract, "PAXG", "PAX Gold", BigDecimal(balance, 18), 18)
+                        continue
+                    }
                     val metaRequest = JSONObject().put("jsonrpc", "2.0").put("id", 2).put("method", "alchemy_getTokenMetadata").put("params", JSONArray().put(contract))
                     val meta = JSONObject(http.post(rpcUrl, metaRequest.toString())).getJSONObject("result")
                     val decimals = meta.getInt("decimals")

@@ -3,6 +3,8 @@ package io.ledgerlens.app
 import io.ledgerlens.app.data.*
 import io.ledgerlens.app.model.*
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
@@ -12,6 +14,21 @@ class BackgroundAndSyncTests {
     private val ada = Account("ada", "Fixture", Chain.ADA, Chain.ADA.path(0), "public fixture", "public address")
     private val now = 1_790_000_000_000L
     private fun snapshot(amount: String) = AccountSnapshot(listOf(nativePlaceholder(ada).copy(balanceKnown = true, quantity = BigDecimal(amount))), at = now)
+    @Test fun slowBitcoinDoesNotBlockEthereumAndSameChainStaysOrdered() = runBlocking {
+        val btc = ada.copy(id = "btc", chain = Chain.BTC)
+        val eth = ada.copy(id = "eth", chain = Chain.ETH)
+        val ethReady = CompletableDeferred<Unit>()
+        val finished = mutableListOf<String>()
+        withTimeout(3000) {
+            refreshByChain(listOf(btc, btc.copy(id = "btc2"), eth)) { account ->
+                if (account == btc) ethReady.await()
+                if (account == eth) ethReady.complete(Unit)
+                finished += account.id
+            }
+        }
+        assertEquals(listOf("eth", "btc", "btc2"), finished)
+    }
+
     @Test fun cardanoCanRefreshTwiceWithinAMinuteAndUseNewProviderBalances() = runBlocking {
         var calls = 0
         val fetch: suspend (Account) -> AccountSnapshot = { calls++; snapshot(calls.toString()) }

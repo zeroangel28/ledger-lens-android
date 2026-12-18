@@ -186,6 +186,12 @@ private fun WalletValuationCard(state: PortfolioState, s: Strings, onHistory: ()
         }
         if (state.priceError != null) item { Notice(s["priceError"] + "\n" + s.explain(state.priceError), Icons.Outlined.CloudOff) }
         if (state.watchPriceError != null && !preview) item { Notice(s["priceError"] + "\n" + s.explain(state.watchPriceError), Icons.Outlined.CloudOff) }
+        val paxgUnverified = state.accounts.any { account ->
+            val snapshot = state.snapshots[account.id]
+            account.chain == Chain.ETH && (snapshot?.error != null ||
+                snapshot?.warning?.contains("PAXG balance RPC unavailable") == true)
+        }
+        if (paxgUnverified) item { Notice(s["paxgUnverified"], Icons.Outlined.CloudOff) }
         if (state.accounts.isEmpty()) item {
             Column(Modifier.fillMaxWidth().padding(vertical = 24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(20.dp)) {
                 Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceVariant) { Icon(Icons.Outlined.Hub, null, Modifier.padding(24.dp).size(48.dp), tint = MaterialTheme.colorScheme.primary) }
