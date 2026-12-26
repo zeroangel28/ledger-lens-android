@@ -33,11 +33,17 @@ const val TOKENS_UNREAD = "Other tokens not read yet"
 data class AccountSnapshot(val assets: List<Asset>, val error: String? = null, val at: Long = System.currentTimeMillis(), val scanLimited: Boolean = false, val warning: String? = null, val complete: Boolean = true, val lastAttemptAt: Long = 0, val highestUsedReceiveIndex: Int = -1, val minor: String? = null, val unread: Set<String>? = null) {
     val tokensUnread get() = minor?.endsWith(TOKENS_UNREAD) == true
 }
+/** MAIN reads balances and token amounts, TOKENS the names of the remaining tokens. */
+enum class BalanceStage { MAIN, TOKENS }
 data class PortfolioState(val accounts: List<Account> = emptyList(), val snapshots: Map<String, AccountSnapshot> = emptyMap(), val preferences: Preferences = Preferences(), val busy: Boolean = false, val message: String? = null, val priceError: String? = null, val updatedAt: Long? = null, val spotMarkets: Map<String, SpotMarket> = emptyMap(), val priceBusy: Boolean = false, val transfers: List<TransferRecord> = emptyList(),
     val watchlist: Set<WatchCoin> = emptySet(), val watchQuotes: Map<WatchCoin, Quote> = emptyMap(),
     val watchPriceError: String? = null, val twdRate: Quote? = null, val tokenMeta: Map<String, TokenMeta> = emptyMap(),
-    val receipts: Map<String, ReceiptLog> = emptyMap(), val receiptsBusy: Boolean = false, val dayOpens: Map<String, DayOpen> = emptyMap()
+    val receipts: Map<String, ReceiptLog> = emptyMap(), val dayOpens: Map<String, DayOpen> = emptyMap(),
+    /** Accounts being queried right now. Neither map nor set is saved, so nothing looks busy after a restart. */
+    val balanceWork: Map<String, BalanceStage> = emptyMap(), val receiptWork: Set<String> = emptySet()
 ) {
+    /** Sending waits for every balance job, including token names. */
+    val sendLocked get() = busy || balanceWork.isNotEmpty()
     val assets get() = accounts.flatMap { snapshots[it.id]?.assets.orEmpty() }
     /** Watched addresses may belong to someone else, so they only count toward totals when the user opts in. */
     val countedAccounts get() = accounts.filter { preferences.countWatched || !it.watchOnly }

@@ -135,7 +135,7 @@ private val unresolved = setOf(TransferStatus.SUBMITTING, TransferStatus.PENDING
                     }
                     if (tab == ACTIVITY) IconButton(onClick = { onStatus(); features.receipts(true) }) { Icon(Icons.Outlined.Refresh, s["checkStatus"]) }
                 })
-            if (state.busy || tab == ACTIVITY && state.receiptsBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (state.busy || tab == ACTIVITY && state.receiptWork.isNotEmpty()) LinearProgressIndicator(Modifier.fillMaxWidth())
         } },
         bottomBar = { NavigationBar { destinations.forEach { (id, key, icon) ->
             NavigationBarItem(selected = tab == id, onClick = {
@@ -294,7 +294,7 @@ private fun inCurrency(value: BigDecimal, state: PortfolioState): String {
             item { Total(state, s, preview, onHistory) }
             if (!preview) item {
                 Row(Modifier.padding(vertical = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Button(onClick = { onPick("send") }, enabled = !state.busy, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) { Icon(Icons.Outlined.ArrowUpward, null); Spacer(Modifier.width(8.dp)); Text(s["send"]) }
+                    Button(onClick = { onPick("send") }, enabled = !state.sendLocked, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) { Icon(Icons.Outlined.ArrowUpward, null); Spacer(Modifier.width(8.dp)); Text(s["send"]) }
                     OutlinedButton(onClick = { onPick("receive") }, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) { Icon(Icons.Outlined.ArrowDownward, null); Spacer(Modifier.width(8.dp)); Text(s["receive"]) }
                 }
             }
@@ -355,7 +355,7 @@ private fun inCurrency(value: BigDecimal, state: PortfolioState): String {
         }
         if (asset.isStaking) Notice(s["stakingHint"], Icons.Outlined.Info)
         else if (!preview) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (canTransfer(asset) && account?.watchOnly == false) Button(onClick = onSend, enabled = !state.busy, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) { Text(s["send"]) }
+            if (canTransfer(asset) && account?.watchOnly == false) Button(onClick = onSend, enabled = !state.sendLocked, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) { Text(s["send"]) }
             OutlinedButton(onClick = onReceive, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) { Text(s["receive"]) }
         }
         Column {
@@ -417,7 +417,7 @@ private fun inCurrency(value: BigDecimal, state: PortfolioState): String {
             val errors = failed.filter { it.second != RECEIPT_KEY_NEEDED }
             if (errors.isNotEmpty()) item { Box(Modifier.padding(vertical = 8.dp)) { Notice(s["receiptError"] + errors.map { it.first.title }.distinct().joinToString("、") + "\n" + errors.map { s.explain(it.second) }.distinct().joinToString("\n"), Icons.Outlined.CloudOff) } }
         }
-        if (rows.isEmpty()) item { Text(s[when { kind != "sent" && (state.receiptsBusy || accounts.any { state.receipts[it.id] == null }) -> "receiptLoading"; kind == "received" -> "receiptEmpty"; else -> "activityEmpty" }], Modifier.padding(vertical = 24.dp)) }
+        if (rows.isEmpty()) item { Text(s[when { kind != "sent" && (state.receiptWork.isNotEmpty() || accounts.any { state.receipts[it.id] == null }) -> "receiptLoading"; kind == "received" -> "receiptEmpty"; else -> "activityEmpty" }], Modifier.padding(vertical = 24.dp)) }
         items(rows, key = { if (it is Receipt) it.id else (it as TransferRecord).txid }) { r -> if (r is Receipt) ReceiptRow(r, state, s) { onReceipt(r) } else if (r is TransferRecord) TransferRow(r, s, state.preferences.privacy) { onOpen(r) } }
         if (unknown.isNotEmpty()) item { TextButton(onClick = { unverified = !unverified }, modifier = Modifier.heightIn(min = 48.dp)) { Text(s[if (unverified) "unverifiedHide" else "unverifiedShow"].format(unknown.size)) } }
         if (kind != "sent" && logs.any { it.more }) item { Text(s["receiptMore"], Modifier.padding(top = 12.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }

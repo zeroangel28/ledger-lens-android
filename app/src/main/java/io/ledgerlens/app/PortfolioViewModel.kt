@@ -79,7 +79,16 @@ class PortfolioViewModel(app: Application): AndroidViewModel(app) {
     private val engine = SigningEngine(app)
     private val transactions = TransactionData(http)
     private val receiptData = ReceiptData(http)
-    private var receiptJob: Job? = null
+    private val balanceSync = BalanceSync(viewModelScope, mutableState,
+        main = { account -> withContext(Dispatchers.Default) { balances.main(account, mutableState.value.preferences) } },
+        names = { account, read, onBatch -> withContext(Dispatchers.Default) { balances.names(account, mutableState.value.preferences, read, onBatch) } },
+        tokens = { balances.tokenCache }, save = { persist() }, report = ::reportMessage)
+    private val receiptSync = ReceiptSync(viewModelScope, mutableState, fetch = { account, old ->
+        val current = mutableState.value
+        val tokens = current.assets.filter { it.chain == account.chain && it.contract != null }.associate { it.contract!! to TokenMeta(it.symbol, it.name, it.decimals) }
+        withContext(Dispatchers.Default) { receiptData.fetch(account, current.preferences, old, tokens) }
+    }, save = { persist() }, report = ::reportMessage)
+    private var openedBefore = false
     private val mutableTransfer = MutableStateFlow(TransferUi())
     val transfer = mutableTransfer.asStateFlow()
     private val statusMutex = Mutex()
@@ -109,6 +118,8 @@ class PortfolioViewModel(app: Application): AndroidViewModel(app) {
     fun setForeground(active: Boolean) {
         alerts.setForeground(active)
         foregroundJob?.cancel(); foregroundJob = null
+        // Closing the app during a first query must not leave the account without a balance. Once per launch, so a failure never loops.
+        if (active && !openedBefore) { openedBefore = true; startBalances(mutableState.value.run { accounts.filter { (snapshots[it.id]?.at ?: 0) == 0L } }) }
         if (active) foregroundJob = viewModelScope.launch {
             supervisorScope {
                 launch { while (isActive) { try { refreshQuotes() } catch (e: CancellationException) { throw e } catch (e: Exception) { reportMessage(e.message ?: "Price refresh failed") }; delay(30_000) } }
@@ -221,7 +232,7 @@ class PortfolioViewModel(app: Application): AndroidViewModel(app) {
         val left = mutableWizard.value ?: return; mutableWizard.value = null
         val job = importJob; job?.cancel()
         // Accounts imported before leaving early still need their first balance.
-        if (left.step == WizardStep.DEVICE && left.imported.isNotEmpty()) viewModelScope.launch { job?.join(); action { refreshHoldings(mutableState.value.accounts.filter { it.id in left.imported }) } }
+        if (left.step == WizardStep.DEVICE && left.imported.isNotEmpty()) viewModelScope.launch { job?.join(); loadImported(left.imported) }
     }
     fun toggleWizardChain(chain: Chain) { mutableWizard.update { it?.toggle(chain) } }
     fun startWizard(index: Int) { mutableWizard.update { it?.start(index) } }
@@ -258,13 +269,14 @@ class PortfolioViewModel(app: Application): AndroidViewModel(app) {
         check(mutableState.value.accounts.none { !it.watchOnly && it.chain == account.chain && it.path == account.path && it.publicKey == account.publicKey }) { "Account already imported" }
         // Importing the real account supersedes a watched copy, otherwise its balance would be counted twice.
         val replaced = mutableState.value.accounts.filter { it.watchOnly && it.chain == account.chain && it.address == account.address }.map { it.id }.toSet()
+        balanceSync.cancel(replaced)
         mutableState.update { it.copy(accounts = it.accounts.filter { a -> a.id !in replaced } + account, receipts = it.receipts - replaced, snapshots = it.snapshots - replaced + (account.id to AccountSnapshot(listOf(nativePlaceholder(account)), at = 0, complete = false))) }
         persist()
     }
     /** Fetch balances for what was just imported instead of asking the user to press refresh. */
     private fun finishWizard() {
         val done = mutableWizard.value?.takeIf { it.step == WizardStep.DONE } ?: return
-        if (done.imported.isNotEmpty()) action { refreshHoldings(mutableState.value.accounts.filter { it.id in done.imported }) }
+        if (done.imported.isNotEmpty()) loadImported(done.imported)
     }
     fun watchAddress(chain: Chain, address: String, name: String, onAdded: () -> Unit) = action {
         check(!storageLocked) { "Encrypted storage is unavailable" }
@@ -276,42 +288,31 @@ class PortfolioViewModel(app: Application): AndroidViewModel(app) {
         check(!known) { "Account already imported" }
         val account = Account(java.util.UUID.randomUUID().toString(), name.trim().take(60).ifBlank { chain.title }, chain, "", "", checked, watchOnly = true)
         mutableState.update { it.copy(accounts = it.accounts + account, snapshots = it.snapshots + (account.id to AccountSnapshot(listOf(nativePlaceholder(account)), at = 0, complete = false))) }
-        persist(); onAdded(); refreshHoldings(listOf(account))
+        persist(); onAdded(); startBalances(listOf(account))
     }
     fun renameAccount(id: String, name: String) {
         if (name.isBlank()) return
         mutableState.update { it.copy(accounts = it.accounts.map { a -> if (a.id == id) a.copy(name = name.trim().take(60)) else a }) }; saveAsync()
     }
-    fun refresh() = action { refreshHoldings(mutableState.value.accounts) }
-    private suspend fun refreshHoldings(targets: List<Account>) {
-        mutableState.update { s -> s.copy(snapshots = s.snapshots + s.accounts.filter { s.snapshots[it.id]?.assets.isNullOrEmpty() }.associate {
-            it.id to (s.snapshots[it.id] ?: AccountSnapshot(emptyList(), at = 0)).copy(assets = listOf(nativePlaceholder(it)), complete = false)
-        }) }
-        val before = mutableState.value
-        if (targets.isEmpty()) return
-        coroutineScope {
-            // Prices start immediately; a slow address scan never holds them back.
-            val firstPrices = async {
-                prices.prices(before.assets).also { batch ->
-                    mutableState.update { it.withQuotes(batch, before.assets).copy(priceError = batch.error) }
-                }
-            }
-            refreshByChain(targets) { account ->
-                val old = mutableState.value.snapshots[account.id]
-                val attemptedAt = System.currentTimeMillis()
-                val snapshot = refreshHoldingsSnapshot(account, old, attemptedAt) { withContext(Dispatchers.Default) { balances.fetch(it, before.preferences) } }
-                mutableState.update { it.withBalances(account, snapshot) }
-            }
-            val initial = firstPrices.await()
-            val requestedIds = before.assets.map { it.id }.toSet()
-            val newAssets = mutableState.value.assets.filter { it.id !in requestedIds }
-            if (newAssets.isNotEmpty()) {
-                val discovered = prices.prices(newAssets)
-                mutableState.update { it.withQuotes(discovered, newAssets).copy(priceError = listOfNotNull(initial.error, discovered.error).takeIf { e -> e.isNotEmpty() }?.joinToString("\n")) }
-            }
+    fun refresh() { if (!mutableState.value.busy) startBalances(mutableState.value.accounts) }
+    /** Prices are asked once for the rows already listed; rows that a balance query adds are priced after it. */
+    private fun startBalances(targets: List<Account>) {
+        if (storageLocked || targets.isEmpty()) return
+        val listed = viewModelScope.async(start = CoroutineStart.LAZY) { priceRows(mutableState.value.assets) }
+        balanceSync.start(targets) { added ->
+            val first = listed.await()
+            val priced = added.filter { PriceMapping.symbol(it) != null }
+            if (priced.isNotEmpty()) priceRows(priced, first.error)
         }
-        mutableState.update { it.copy(spotMarkets = prices.cache, tokenMeta = balances.tokenCache) }
+        listed.start()
+    }
+    private suspend fun priceRows(rows: List<Asset>, earlierError: String? = null): PriceBatch = prices.prices(rows).also { batch ->
+        mutableState.update { it.withQuotes(batch, rows).copy(priceError = listOfNotNull(earlierError, batch.error).joinToString("\n").ifEmpty { null }, spotMarkets = prices.cache) }
         persist()
+    }
+    /** Waits for a running Ledger or transfer step instead of dropping the first balance of a new account. */
+    private fun loadImported(ids: List<String>) {
+        viewModelScope.launch { mutableState.first { !it.busy }; startBalances(mutableState.value.accounts.filter { it.id in ids }) }
     }
     fun updatePreferences(p: Preferences) {
         val currencyChanged = p.currency != mutableState.value.preferences.currency
@@ -324,12 +325,13 @@ class PortfolioViewModel(app: Application): AndroidViewModel(app) {
     fun removeAccount(id: String) {
         if (mutableState.value.busy) return
         if (mutableState.value.transfers.any { it.accountId == id && it.status in setOf(TransferStatus.SUBMITTING, TransferStatus.PENDING, TransferStatus.UNKNOWN) }) { reportMessage(io.ledgerlens.app.ui.Strings(mutableState.value.preferences.language)["pendingAccount"]); return }
+        balanceSync.cancel(setOf(id))
         mutableState.update { it.copy(accounts = it.accounts.filterNot { a -> a.id == id }, snapshots = it.snapshots - id, receipts = it.receipts - id) }; saveAsync()
     }
     fun dismissMessage() { mutableState.update { it.copy(message = null) } }
     fun reportMessage(message: String) { mutableState.update { it.copy(message = message) } }
     fun openTransfer(assetId: String) {
-        if (mutableTransfer.value.working || mutableState.value.busy) return
+        if (mutableTransfer.value.working || mutableState.value.sendLocked) return
         val asset = mutableState.value.assets.find { it.id == assetId } ?: return
         if (canTransfer(asset) && mutableState.value.accounts.any { it.id == asset.accountId && !it.watchOnly }) mutableTransfer.value = TransferUi(assetId = assetId)
     }
@@ -347,7 +349,7 @@ class PortfolioViewModel(app: Application): AndroidViewModel(app) {
         persist()
     }
     fun prepareTransfer() {
-        if (mutableTransfer.value.working || mutableState.value.busy || storageLocked) return
+        if (mutableTransfer.value.working || mutableState.value.sendLocked || storageLocked) return
         val form = mutableTransfer.value
         val asset = mutableState.value.assets.find { it.id == form.assetId } ?: return
         val account = mutableState.value.accounts.find { it.id == asset.accountId } ?: return
@@ -374,7 +376,7 @@ class PortfolioViewModel(app: Application): AndroidViewModel(app) {
     /** Called only by the phone's explicit final confirmation button. */
     fun confirmTransfer() {
         val form = mutableTransfer.value; val draft = form.draft ?: return
-        if (form.working || mutableState.value.busy || storageLocked) return
+        if (form.working || mutableState.value.sendLocked || storageLocked) return
         mutableTransfer.update { it.copy(working = true, error = null, stage = "ledgerApproval") }; mutableState.update { it.copy(busy = true) }
         viewModelScope.launch {
             try {
@@ -405,6 +407,8 @@ class PortfolioViewModel(app: Application): AndroidViewModel(app) {
         check(!storageLocked) { "Encrypted storage is unavailable" }
         val account = mutableState.value.accounts.first { it.id == accountId }
         check(account.canRotateReceivingAddress)
+        // The scan would overwrite the highest used index with an older one.
+        check(accountId !in mutableState.value.balanceWork) { "Account balance update in progress" }
         val knownUsed = mutableState.value.snapshots[accountId]?.highestUsedReceiveIndex ?: -1
         val first = maxOf(account.receiveIndex + 1, knownUsed + 1)
         val candidate = if (account.chain == Chain.BTC) balances.nextBitcoinReceiveIndex(account, mutableState.value.preferences, first, knownUsed) else BtcReceiveCandidate(first, knownUsed)
@@ -430,29 +434,7 @@ class PortfolioViewModel(app: Application): AndroidViewModel(app) {
         reportMessage(io.ledgerlens.app.ui.Strings(mutableState.value.preferences.language)["addressVerified"])
     }
     /** Opening the page passes [force] = false and reuses recent results; the refresh button always queries. */
-    fun refreshReceipts(force: Boolean = false) {
-        if (storageLocked || receiptJob?.isActive == true) return
-        val now = System.currentTimeMillis()
-        val due = mutableState.value.accounts.filter { force || receiptsDue(mutableState.value.receipts[it.id], now) }
-        if (due.isEmpty()) return
-        receiptJob = viewModelScope.launch {
-            mutableState.update { it.copy(receiptsBusy = true) }
-            try {
-                // Balance scans share the same providers and rate limits.
-                state.first { !it.busy }
-                refreshByChain(due) { account ->
-                    val current = mutableState.value; val old = current.receipts[account.id]; val at = System.currentTimeMillis()
-                    val tokens = current.assets.filter { it.chain == account.chain && it.contract != null }.associate { it.contract!! to TokenMeta(it.symbol, it.name, it.decimals) }
-                    val log = try { withContext(Dispatchers.Default) { receiptData.fetch(account, current.preferences, old, tokens) } }
-                        catch (e: CancellationException) { throw e }
-                        catch (e: Exception) { (old ?: ReceiptLog()).copy(attemptedAt = at, error = e.message ?: "Receipt query failed") }
-                    mutableState.update { s -> if (s.accounts.any { it.id == account.id }) s.copy(receipts = s.receipts + (account.id to log)) else s }
-                }
-                persist()
-            } catch (e: CancellationException) { throw e } catch (e: Exception) { reportMessage(e.message ?: "Receipt query failed") }
-            finally { mutableState.update { it.copy(receiptsBusy = false) } }
-        }
-    }
+    fun refreshReceipts(force: Boolean = false) { if (!storageLocked) receiptSync.start(force) }
     fun refreshTransfers() { viewModelScope.launch { checkTransfers(force = true) } }
     private suspend fun checkTransfers(force: Boolean = false) {
         if (storageLocked || !statusMutex.tryLock()) return
@@ -470,7 +452,7 @@ class PortfolioViewModel(app: Application): AndroidViewModel(app) {
             }
             // Persist the attempt before querying balances, including across process death.
             for (record in mutableState.value.transfers.filter { it.status == TransferStatus.CONFIRMED && !it.balanceUpdateAttempted }) {
-                if (mutableState.value.busy) break
+                if (mutableState.value.sendLocked) break
                 mutableState.update { it.copy(busy = true) }
                 try {
                     mutableState.update { it.copy(transfers = it.transfers.map { r -> if (r.txid == record.txid) r.copy(balanceUpdateAttempted = true) else r }) }; persist()
