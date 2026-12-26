@@ -86,7 +86,6 @@ private const val HOME = 5
 private const val ACTIVITY = 3
 private const val ACCOUNTS = 1
 private const val SETTINGS = 2
-private val unresolved = setOf(TransferStatus.SUBMITTING, TransferStatus.PENDING, TransferStatus.UNKNOWN)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable fun LensApp(

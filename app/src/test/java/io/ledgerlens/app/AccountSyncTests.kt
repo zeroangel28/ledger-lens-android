@@ -2,19 +2,14 @@ package io.ledgerlens.app
 
 import io.ledgerlens.app.data.*
 import io.ledgerlens.app.model.*
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalForInheritanceCoroutinesApi
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
-import kotlinx.coroutines.yield
 import org.junit.Assert.*
 import org.junit.Test
 import java.io.IOException
@@ -34,10 +29,6 @@ class AccountSyncTests {
     private class Recorded(private val inner: MutableStateFlow<PortfolioState>, val history: MutableList<PortfolioState> = mutableListOf()) : MutableStateFlow<PortfolioState> by inner {
         override fun compareAndSet(expect: PortfolioState, update: PortfolioState) = inner.compareAndSet(expect, update).also { if (it) history += update }
     }
-    private class Gate { private val open = CompletableDeferred<Unit>(); var reached = false; fun open() { open.complete(Unit) }
-        suspend fun pass() { reached = true; open.await() }
-        /** Like a blocking request: cancelling does not end it. */
-        suspend fun passBlocking() { reached = true; withContext(NonCancellable) { open.await() } } }
     private inner class Rig(scope: CoroutineScope, vararg accounts: Account, minVisibleMs: Long = 0) {
         val state = Recorded(MutableStateFlow(PortfolioState(accounts.toList())))
         val calls = mutableListOf<String>(); val messages = mutableListOf<String>(); val saved = mutableListOf<PortfolioState>()
@@ -49,16 +40,6 @@ class AccountSyncTests {
         fun quantity(a: Account, contract: String? = null) = state.value.snapshots[a.id]?.assets?.singleOrNull { it.contract == contract }?.quantity
         fun remove(a: Account) { sync.cancel(setOf(a.id)); state.value.let { state.compareAndSet(it, it.copy(accounts = it.accounts - a, snapshots = it.snapshots - a.id)) } }
     }
-    /** Once with queued launches and once with launches that run at once, as the app's main dispatcher does. */
-    private fun both(test: suspend (CoroutineScope) -> Unit) {
-        for (immediate in listOf(false, true)) runBlocking { withTimeout(5_000) {
-            val job = Job(); val scope = CoroutineScope((if (immediate) Dispatchers.Unconfined else coroutineContext[kotlin.coroutines.ContinuationInterceptor]!!) + job)
-            test(scope); job.cancelAndJoin()
-        } }
-    }
-    private suspend fun until(what: String, done: () -> Boolean) { repeat(1_000) { if (done()) return; yield() }; fail("Never happened: $what") }
-    private suspend fun settle() = repeat(100) { yield() }
-
     @Test fun mainBalancesAreShownAndSavedBeforeNamesWhileSendingStaysLocked() = both { scope ->
         val r = Rig(scope, t1); val main = Gate(); val batch = Gate(); val rest = Gate(); val added = mutableListOf<List<String>>()
         r.main = { main.pass(); partial(it) }
@@ -141,7 +122,6 @@ class AccountSyncTests {
         assertEquals(mapOf("real" to BalanceStage.TOKENS), r.work); assertEquals(setOf("e", "real"), r.state.value.snapshots.keys); assertEquals(BigDecimal(2), r.quantity(real))
         newNames.open(); until("end") { r.work.isEmpty() }; assertEquals(BigDecimal.ONE, r.quantity(real, "Y")); assertEquals(other, r.state.value.snapshots["e"]); assertEquals(listOf(eth, real), r.state.value.accounts)
     }
-    private suspend fun soon(done: () -> Boolean) = withTimeout(3_000) { while (!done()) delay(5) }
     @Test fun aQueryThatFailsAtOnceIsStillVisible() = runBlocking {
         val started = System.nanoTime(); fun elapsed() = (System.nanoTime() - started) / 1_000_000
         val r = Rig(this, t1, t2, minVisibleMs = 300); r.main = { a -> if (a == t2) partial(a) else throw IOException("offline") }; val names = Gate(); r.names = { _, read, _ -> names.pass(); read.snapshot }
@@ -216,8 +196,8 @@ class AccountSyncTests {
         assertTrue(r.state.value.receipts.isEmpty()); assertEquals(listOf("t1"), r.asked)
     }
     @Test fun workInProgressIsNotSaved() {
-        val state = PortfolioState(listOf(t1), balanceWork = mapOf("t1" to BalanceStage.TOKENS), receiptWork = setOf("t1")); assertTrue(state.sendLocked)
-        val json = EncryptedStore.encode(state); assertFalse(json.toString().contains("Work")); val loaded = EncryptedStore.decode(json)
-        assertTrue(loaded.balanceWork.isEmpty()); assertTrue(loaded.receiptWork.isEmpty()); assertFalse(loaded.sendLocked); assertTrue(loaded.copy(busy = true).sendLocked)
+        val state = PortfolioState(listOf(t1), balanceWork = mapOf("t1" to BalanceStage.TOKENS), receiptWork = setOf("t1"), transferWork = true, transferErrors = mapOf("1" to "offline")); assertTrue(state.sendLocked)
+        val json = EncryptedStore.encode(state); for (key in listOf("Work", "transferErrors", "offline")) assertFalse(json.toString().contains(key)); val loaded = EncryptedStore.decode(json)
+        assertTrue(loaded.balanceWork.isEmpty()); assertTrue(loaded.receiptWork.isEmpty()); assertFalse(loaded.transferWork); assertTrue(loaded.transferErrors.isEmpty()); assertFalse(loaded.sendLocked); assertTrue(loaded.copy(busy = true).sendLocked)
     }
 }

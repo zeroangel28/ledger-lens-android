@@ -130,3 +130,44 @@ class ReceiptSync(
         catch (e: Exception) { report(e.message ?: "Receipt query failed") }
     }
 }
+
+/** Status of sent transactions, one round at a time. A failed query is not a failed transaction, so it never changes the status. */
+class TransferSync(
+    private val state: MutableStateFlow<PortfolioState>, private val status: suspend (TransferRecord) -> TransferStatus,
+    private val save: suspend () -> Unit, private val report: (String) -> Unit,
+    private val minVisibleMs: Long = MIN_VISIBLE_MS, private val clock: () -> Long = System::currentTimeMillis
+) {
+    private val round = Mutex()
+    private val checkedAt = mutableMapOf<String, Long>()
+    /** Queries started since the button was last pressed, by whichever round. */
+    private val fresh = mutableSetOf<String>()
+
+    /** An automatic round gives way to a running one. A [manual] one shows up at once, waits for it and then skips what is already new. */
+    suspend fun check(manual: Boolean) {
+        if (!manual) { if (round.tryLock()) try { reporting { readAll(false) } } finally { round.unlock() }; return }
+        if (state.value.transferWork) return
+        val since = System.nanoTime(); fresh.clear()
+        state.update { it.copy(transferWork = true, transferErrors = emptyMap()) }
+        try {
+            reporting { round.withLock { readAll(true) } }
+            keepVisible(since, minVisibleMs)
+        } finally { state.update { it.copy(transferWork = false) } }
+    }
+    private suspend fun reporting(block: suspend () -> Unit) = try { block() } catch (e: CancellationException) { throw e } catch (e: Exception) { report(e.message ?: "Status query failed") }
+    private suspend fun readAll(manual: Boolean) {
+        for (record in state.value.transfers.filter { it.status in unresolved }.take(20)) {
+            val now = clock(); val interval = if (record.chain == Chain.ADA) 60_000 else 30_000
+            if (if (manual) record.txid in fresh else now - (checkedAt[record.txid] ?: 0) < interval) continue
+            checkedAt[record.txid] = now; fresh += record.txid
+            try {
+                val found = status(record)
+                state.update { s -> s.copy(transferErrors = s.transferErrors - record.txid, transfers = s.transfers.map { r ->
+                    if (r.txid == record.txid) r.copy(status = found, error = if (found == TransferStatus.UNKNOWN || found == TransferStatus.SUBMITTING) r.error else null) else r }) }
+            } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                state.update { s -> s.copy(transferErrors = if (s.transferWork) s.transferErrors + (record.txid to (e.message ?: "Status query failed")) else s.transferErrors,
+                    transfers = s.transfers.map { r -> if (r.txid == record.txid) r.copy(error = e.message) else r }) }
+            }
+            save()
+        }
+    }
+}

@@ -16,6 +16,15 @@ const val RECEIPT_KEY_NEEDED = "Ethereum receipts need an Alchemy key"
 /** Address scans are slow, so opening the page only queries again after a while. Failures may retry sooner. */
 fun receiptsDue(log: ReceiptLog?, now: Long): Boolean = log == null || log.error == RECEIPT_KEY_NEEDED || now - log.attemptedAt !in 0 until if (log.error != null) 60_000L else 600_000L
 
+data class ActivityRefresh(val receipts: Boolean, val transfers: Boolean)
+/** What the refresh button can still start for the rows on screen. Running queries and Ethereum without a key offer nothing to start. */
+fun activityRefresh(state: PortfolioState, kind: String, chain: String?): ActivityRefresh {
+    fun shown(c: Chain) = chain == null || c.name == chain
+    return ActivityRefresh(
+        receipts = kind != "sent" && state.accounts.any { shown(it.chain) && it.id !in state.receiptWork && (it.chain != Chain.ETH || state.preferences.alchemyKey.isNotBlank()) },
+        transfers = kind != "received" && !state.transferWork && state.transfers.any { shown(it.chain) && it.status in unresolved })
+}
+
 /** A complete listing replaces the log. A partial one keeps older rows that the provider no longer returned. */
 fun mergeReceipts(fresh: ReceiptLog, old: ReceiptLog?): ReceiptLog {
     val rows = if (fresh.more) fresh.rows + old?.rows.orEmpty() else fresh.rows

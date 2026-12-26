@@ -88,11 +88,10 @@ class PortfolioViewModel(app: Application): AndroidViewModel(app) {
         val tokens = current.assets.filter { it.chain == account.chain && it.contract != null }.associate { it.contract!! to TokenMeta(it.symbol, it.name, it.decimals) }
         withContext(Dispatchers.Default) { receiptData.fetch(account, current.preferences, old, tokens) }
     }, save = { persist() }, report = ::reportMessage)
+    private val transferSync = TransferSync(mutableState, status = { transactions.status(it, mutableState.value.preferences) }, save = { persist() }, report = ::reportMessage)
     private var openedBefore = false
     private val mutableTransfer = MutableStateFlow(TransferUi())
     val transfer = mutableTransfer.asStateFlow()
-    private val statusMutex = Mutex()
-    private val lastStatusCheck = mutableMapOf<String, Long>()
     private val mutableDevices = MutableStateFlow<List<NearbyLedger>>(emptyList())
     val devices = mutableDevices.asStateFlow()
     private val mutableConnection = MutableStateFlow<String?>(null)
@@ -435,33 +434,23 @@ class PortfolioViewModel(app: Application): AndroidViewModel(app) {
     }
     /** Opening the page passes [force] = false and reuses recent results; the refresh button always queries. */
     fun refreshReceipts(force: Boolean = false) { if (!storageLocked) receiptSync.start(force) }
-    fun refreshTransfers() { viewModelScope.launch { checkTransfers(force = true) } }
-    private suspend fun checkTransfers(force: Boolean = false) {
-        if (storageLocked || !statusMutex.tryLock()) return
-        try {
-            for (record in mutableState.value.transfers.filter { it.status in setOf(TransferStatus.SUBMITTING, TransferStatus.PENDING, TransferStatus.UNKNOWN) }.take(20)) {
-                val now = System.currentTimeMillis(); val interval = if (record.chain == Chain.ADA) 60_000 else 30_000
-                if (!force && now - (lastStatusCheck[record.txid] ?: 0) < interval) continue
-                lastStatusCheck[record.txid] = now
-                try {
-                    val status = transactions.status(record, mutableState.value.preferences)
-                    mutableState.update { it.copy(transfers = it.transfers.map { r -> if (r.txid == record.txid) r.copy(status = status, error = if (status == TransferStatus.UNKNOWN || status == TransferStatus.SUBMITTING) r.error else null) else r }) }; persist()
-                } catch (e: CancellationException) { throw e } catch (e: Exception) {
-                    mutableState.update { it.copy(transfers = it.transfers.map { r -> if (r.txid == record.txid) r.copy(error = e.message) else r }) }; persist()
-                }
+    fun refreshTransfers() { viewModelScope.launch { checkTransfers(manual = true) } }
+    private suspend fun checkTransfers(manual: Boolean = false) {
+        if (storageLocked) return
+        transferSync.check(manual)
+        // Outside the status round: reading token names again can take minutes. The check and both marks happen without
+        // a pause in between, so two rounds never update the same transaction.
+        while (!mutableState.value.sendLocked) {
+            val record = mutableState.value.transfers.find { it.status == TransferStatus.CONFIRMED && !it.balanceUpdateAttempted } ?: break
+            mutableState.update { it.copy(busy = true, transfers = it.transfers.map { r -> if (r.txid == record.txid) r.copy(balanceUpdateAttempted = true) else r }) }
+            try {
+                // Persist the attempt before querying balances, including across process death.
+                persist()
+                mutableState.value.accounts.find { it.id == record.accountId }?.let { freshAccount(it); refreshQuotes() }
             }
-            // Persist the attempt before querying balances, including across process death.
-            for (record in mutableState.value.transfers.filter { it.status == TransferStatus.CONFIRMED && !it.balanceUpdateAttempted }) {
-                if (mutableState.value.sendLocked) break
-                mutableState.update { it.copy(busy = true) }
-                try {
-                    mutableState.update { it.copy(transfers = it.transfers.map { r -> if (r.txid == record.txid) r.copy(balanceUpdateAttempted = true) else r }) }; persist()
-                    mutableState.value.accounts.find { it.id == record.accountId }?.let { freshAccount(it); refreshQuotes() }
-                }
-                catch (e: CancellationException) { throw e } catch (e: Exception) { reportMessage("Transaction confirmed; balance refresh failed: ${e.message}") }
-                finally { mutableState.update { it.copy(busy = false) } }
-            }
-        } finally { statusMutex.unlock() }
+            catch (e: CancellationException) { throw e } catch (e: Exception) { reportMessage("Transaction confirmed; balance refresh failed: ${e.message}") }
+            finally { mutableState.update { it.copy(busy = false) } }
+        }
     }
     private fun saveAsync() { viewModelScope.launch { try { persist() } catch (e: Exception) { mutableState.update { it.copy(message = e.message) } } } }
     override fun onCleared() { foregroundJob?.cancel(); transport?.close(); engine.close(); super.onCleared() }

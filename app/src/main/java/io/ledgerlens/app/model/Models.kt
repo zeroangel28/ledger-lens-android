@@ -39,8 +39,10 @@ data class PortfolioState(val accounts: List<Account> = emptyList(), val snapsho
     val watchlist: Set<WatchCoin> = emptySet(), val watchQuotes: Map<WatchCoin, Quote> = emptyMap(),
     val watchPriceError: String? = null, val twdRate: Quote? = null, val tokenMeta: Map<String, TokenMeta> = emptyMap(),
     val receipts: Map<String, ReceiptLog> = emptyMap(), val dayOpens: Map<String, DayOpen> = emptyMap(),
-    /** Accounts being queried right now. Neither map nor set is saved, so nothing looks busy after a restart. */
-    val balanceWork: Map<String, BalanceStage> = emptyMap(), val receiptWork: Set<String> = emptySet()
+    /** Accounts being queried right now. Nothing from here on is saved, so nothing looks busy after a restart. */
+    val balanceWork: Map<String, BalanceStage> = emptyMap(), val receiptWork: Set<String> = emptySet(),
+    /** A status query the user asked for, and why it failed by transaction ID. Automatic queries stay silent. */
+    val transferWork: Boolean = false, val transferErrors: Map<String, String> = emptyMap()
 ) {
     /** Sending waits for every balance job, including token names. */
     val sendLocked get() = busy || balanceWork.isNotEmpty()

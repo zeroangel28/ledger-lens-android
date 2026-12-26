@@ -16,6 +16,8 @@ fun accountJson(a: Account) = JSONObject().put("id", a.id).put("chain", a.chain.
 data class TransferDraft(val assetId: String, val accountId: String, val chain: Chain, val symbol: String, val recipient: String,
     val amount: BigDecimal, val fee: BigDecimal, val extraNative: BigDecimal, val preparedJson: String, val expiresAt: Long)
 enum class TransferStatus { SUBMITTING, PENDING, UNKNOWN, CONFIRMED, FAILED }
+/** Sent, but without a final result yet. */
+val unresolved = setOf(TransferStatus.SUBMITTING, TransferStatus.PENDING, TransferStatus.UNKNOWN)
 data class TransferRecord(val txid: String, val accountId: String, val chain: Chain, val symbol: String, val recipient: String,
     val amount: String, val status: TransferStatus, val createdAt: Long = System.currentTimeMillis(), val balanceUpdateAttempted: Boolean = false, val error: String? = null)
 data class TransferUi(val assetId: String? = null, val recipient: String = "", val amount: String = "", val maximum: Boolean = false,
