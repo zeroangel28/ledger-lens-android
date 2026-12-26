@@ -22,6 +22,9 @@ class ChainBalances(private val http: Http, cachedTokens: Map<String, TokenMeta>
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, TokenMeta>?) = size > 2000
     }
 
+    /** Tokens whose names could not be read since the app started. They are tried last, so they cannot keep others from being read. */
+    private val nameless = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
     /** Symbols and decimals never change, so they are kept across restarts. */
     val tokenCache: Map<String, TokenMeta> get() = synchronized(tronMetadata) { tronMetadata.toMap() }
 
@@ -335,24 +338,31 @@ class ChainBalances(private val http: Http, cachedTokens: Map<String, TokenMeta>
     /** One token at a time, because TronGrid cannot describe several at once. [onBatch] gets the list so far after every ten. */
     suspend fun names(a: Account, p: Preferences, main: BalanceRead, onBatch: suspend (AccountSnapshot) -> Unit = {}): AccountSnapshot {
         val headers = tronHeaders(p); val assets = main.snapshot.assets.toMutableList(); val unread = main.rest.keys.toMutableSet()
-        var gap = main.gap; var offline = 0; var done = 0
+        val order = main.rest.entries.partition { it.key !in nameless }.let { (untried, failed) -> untried + failed }
+        var gap = main.gap; var offline = 0; var refused = 0
         fun soFar(minor: String?) = main.snapshot.copy(assets = assets.toList(), minor = minor, complete = minor == null && main.snapshot.warning == null,
             unread = unread.toSet().takeIf { main.snapshot.unread != null })
-        for ((id, raw) in main.rest) {
+        for ((index, entry) in order.withIndex()) {
+            val (id, raw) = entry
             try {
                 val meta = tronMetadata(id) { if (id.startsWith("trc10:")) trc10Meta(id.removePrefix("trc10:"), headers) else trc20Meta(a.address, id, headers) }
                 assets += token(a, id, meta.symbol, meta.name, rawAmount(raw, meta.decimals), meta.decimals)
-                unread -= id; offline = 0
+                unread -= id; nameless -= id; offline = 0; refused = 0
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 val reason = e.message ?: "TRON token query failed"
-                offline = if (e is IOException) offline + 1 else 0
-                // Without a connection every remaining token would wait for its own timeout.
-                if (e.isTronRequestLimited() || offline == 3) return soFar("$reason\n$TOKENS_UNREAD")
                 if (gap == null) gap = reason
+                // Without a connection every remaining token would wait for its own timeout.
+                if (e is IOException && e !is ApiException) { if (++offline == 3) return soFar("$reason\n$TOKENS_UNREAD") }
+                else {
+                    if (e.isTronRequestLimited()) return soFar("$reason\n$TOKENS_UNREAD")
+                    offline = 0; nameless += id
+                    // Ten server errors in a row are an outage, not ten broken tokens. Tokens that already failed before are no news.
+                    if (e is ApiException && ++refused == 10) return soFar(if (order.drop(index + 1).any { it.key !in nameless }) "$reason\n$TOKENS_UNREAD" else gap)
+                }
             }
-            if (++done % 10 == 0 && done < main.rest.size) onBatch(soFar(TOKENS_UNREAD))
+            if ((index + 1) % 10 == 0 && index + 1 < order.size) onBatch(soFar(TOKENS_UNREAD))
         }
         return soFar(gap)
     }

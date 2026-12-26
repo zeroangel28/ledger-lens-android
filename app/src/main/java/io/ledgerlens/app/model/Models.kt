@@ -52,9 +52,9 @@ data class PortfolioState(val accounts: List<Account> = emptyList(), val snapsho
     val visible get() = assets.filter { isVisible(it, preferences) }
     val hasKnownHoldings get() = assets.any { it.balanceKnown }
     val hasKnownValuation get() = countedAssets.any { it.balanceKnown && it.quote != null }
-    val valuationComplete get() = countedAccounts.all { snapshots[it.id]?.let { s -> (s.complete || s.minor != null && s.minor != TOKENS_UNREAD) && s.error == null && !s.scanLimited && s.warning == null } == true } && countedAssets.all { it.balanceKnown && it.quote != null && it.quote.state != QuoteState.STALE }
+    val valuationComplete get() = countedAccounts.all { snapshots[it.id]?.let { s -> (s.complete || s.minor != null) && s.error == null && !s.scanLimited && s.warning == null } == true } && countedAssets.all { it.balanceKnown && it.quote != null && it.quote.state != QuoteState.STALE }
     /** Balances the history chart has to leave out. */
-    val unknownBalances get() = countedAssets.count { !it.balanceKnown } + countedAccounts.count { snapshots[it.id]?.minor == TOKENS_UNREAD }
+    val unknownBalances get() = countedAssets.count { !it.balanceKnown }
     /** Names on saved rows count too: earlier versions remembered fewer names than some accounts have tokens. */
     fun knownTokens(): Map<String, TokenMeta> = assets.filter { it.chain == Chain.TRON && it.contract != null && !it.isStaking }.associate { it.contract!! to TokenMeta(it.symbol, it.name, it.decimals) } + tokenMeta
 }

@@ -85,6 +85,26 @@ class TronStageTests {
         val paged = Grid(trc10 = mapOf("1000" to "12"), extra = { remove("trc20") }); paged.fail = { if (paged.calls.size == 2) ApiException("api.trongrid.io", 401) else null }
         val d = ChainBalances(paged).fetch(tron, p); assertEquals(2, paged.calls.size); assertNotNull(d.warning); assertTrue(d.tokensUnread); assertNull(d.unread)
     }
+    @Test fun tokensThatKeepFailingNeverBlockTheOthers() = runBlocking {
+        val down = ApiException("api.trongrid.io", 500); var broken = (1..5).map { "T$it" }.toSet()
+        val grid = Grid(tokens(20)); grid.fail = { if (it in broken) down else null }; val service = ChainBalances(grid)
+        val first = service.fetch(tron, p); assertFalse(first.tokensUnread); assertEquals(down.message, first.minor); assertFalse(first.complete); assertEquals(broken, first.unread); assertEquals(16, first.assets.size)
+        grid.trc20 = mapOf("T1" to "100", "NEW" to "100") + tokens(20); grid.calls.clear()
+        val second = service.fetch(tron, p); assertEquals(listOf("account") + List(3) { "NEW" } + broken, grid.calls); assertFalse(second.tokensUnread); assertNotNull(second.amount("NEW"))
+        broken = emptySet(); grid.calls.clear(); assertTrue(service.fetch(tron, p).complete); assertEquals(1 + 5 * 3, grid.calls.size)
+        // Once read, a token is an ordinary one again.
+        grid.calls.clear(); service.fetch(tron, p); assertEquals(listOf("account"), grid.calls)
+    }
+    @Test fun anOutageStopsAfterTenTokensAndTheNextRefreshGetsPastThem() = runBlocking {
+        val broken = (1..12).map { "T$it" }.toSet(); val grid = Grid(tokens(30)); grid.fail = { if (it in broken) ApiException("api.trongrid.io", 500) else null }; val service = ChainBalances(grid)
+        val first = service.fetch(tron, p); assertEquals("T10", grid.calls.last()); assertEquals("api.trongrid.io: HTTP 500\n$TOKENS_UNREAD", first.minor); assertEquals(1, first.assets.size)
+        val second = service.fetch(tron, p); assertEquals(19, second.assets.size); assertEquals("api.trongrid.io: HTTP 500", second.minor); assertEquals(broken, second.unread)
+        // Only known failures are left here, so stopping early hides nothing that was never tried.
+        grid.calls.clear(); val third = service.fetch(tron, p); assertEquals(1 + 10, grid.calls.size); assertFalse(third.tokensUnread); assertFalse(third.complete)
+        // Lost connections and server errors are counted apart, and any answer shows that the connection works.
+        val mixed = Grid(tokens(9)); mixed.fail = { when (it) { "T1", "T2", "T4", "T5" -> IOException("offline"); "T3" -> ApiException("api.trongrid.io", 503); else -> null } }
+        val s = ChainBalances(mixed).fetch(tron, p); assertEquals("T9", mixed.calls.last()); assertEquals("offline", s.minor); assertEquals(5, s.assets.size)
+    }
     @Test fun spentHoldingsClearAtOnceWhileUnreadTokensStay() = runBlocking {
         val old = ChainBalances(Grid(tokens(2) + (TRON_USDT to "9000000"), extra = staked)).fetch(tron, p)
         val fresh = ChainBalances(Grid(mapOf("T1" to "700"))).main(tron, p).snapshot; assertFalse(fresh.complete)
@@ -114,7 +134,10 @@ class TronStageTests {
         assertNotNull(portfolioDayChange(early)); assertEquals(portfolioDayChange(early), portfolioDayChange(full)); assertEquals(allocation(early), allocation(full))
         fun history(s: PortfolioState) = valuePortfolioHistory(s.countedAssets, emptyMap(), now).map { it.value.stripTrailingZeros() }
         assertEquals(history(early), history(full)); assertEquals(monitoredPriceAssets(early.assets), monitoredPriceAssets(full.assets))
-        assertFalse(early.valuationComplete); assertTrue(full.valuationComplete); assertEquals(1, early.unknownBalances); assertEquals(0, full.unknownBalances)
+        // Unread names never hold a price, so an incomplete list must not call the total partial, whatever cut it short.
+        val limited = priced(last.copy(complete = false, minor = "api.trongrid.io: HTTP 429\n$TOKENS_UNREAD")); val reopened = EncryptedStore.decode(EncryptedStore.encode(early))
+        for (s in listOf(early, limited, reopened, full)) { assertTrue(s.valuationComplete); assertEquals(0, s.unknownBalances) }
+        assertFalse(priced(main.snapshot.copy(warning = "x")).valuationComplete); assertEquals(1, PortfolioState(listOf(tron), mapOf("t" to AccountSnapshot(listOf(nativePlaceholder(tron)))), Preferences()).unknownBalances)
     }
     @Test fun aListCutShortIsStillKnownToBeIncompleteAfterRestart() = runBlocking {
         val main = ChainBalances(Grid(tokens(3))).main(tron, p).snapshot; val names = (1..600).associate { "T$it" to TokenMeta("S$it", "Name $it", 6) }
