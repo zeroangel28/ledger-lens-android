@@ -26,8 +26,13 @@ data class Preferences(val language: String = "zh-TW", val theme: String = "syst
     /** Taiwan and mainland China mark gains in red; most other markets use green. */
     val redUp: Boolean = true)
 data class TokenMeta(val symbol: String, val name: String, val decimals: Int)
-/** [minor] marks a gap limited to tokens without a price: totals stay valid, but old rows must be retained. */
-data class AccountSnapshot(val assets: List<Asset>, val error: String? = null, val at: Long = System.currentTimeMillis(), val scanLimited: Boolean = false, val warning: String? = null, val complete: Boolean = true, val lastAttemptAt: Long = 0, val highestUsedReceiveIndex: Int = -1, val minor: String? = null)
+/** Kept in the saved [AccountSnapshot.minor], so a list cut short by closing the app is still known to be incomplete. */
+const val TOKENS_UNREAD = "Other tokens not read yet"
+/** [minor] marks a gap limited to tokens without a price: totals stay valid, but old rows must be retained.
+ * [unread] names the tokens still missing from a list that is otherwise complete; null means the gaps are unknown. It is not saved. */
+data class AccountSnapshot(val assets: List<Asset>, val error: String? = null, val at: Long = System.currentTimeMillis(), val scanLimited: Boolean = false, val warning: String? = null, val complete: Boolean = true, val lastAttemptAt: Long = 0, val highestUsedReceiveIndex: Int = -1, val minor: String? = null, val unread: Set<String>? = null) {
+    val tokensUnread get() = minor?.endsWith(TOKENS_UNREAD) == true
+}
 data class PortfolioState(val accounts: List<Account> = emptyList(), val snapshots: Map<String, AccountSnapshot> = emptyMap(), val preferences: Preferences = Preferences(), val busy: Boolean = false, val message: String? = null, val priceError: String? = null, val updatedAt: Long? = null, val spotMarkets: Map<String, SpotMarket> = emptyMap(), val priceBusy: Boolean = false, val transfers: List<TransferRecord> = emptyList(),
     val watchlist: Set<WatchCoin> = emptySet(), val watchQuotes: Map<WatchCoin, Quote> = emptyMap(),
     val watchPriceError: String? = null, val twdRate: Quote? = null, val tokenMeta: Map<String, TokenMeta> = emptyMap(),
@@ -41,20 +46,26 @@ data class PortfolioState(val accounts: List<Account> = emptyList(), val snapsho
     val visible get() = assets.filter { isVisible(it, preferences) }
     val hasKnownHoldings get() = assets.any { it.balanceKnown }
     val hasKnownValuation get() = countedAssets.any { it.balanceKnown && it.quote != null }
-    val valuationComplete get() = countedAccounts.all { snapshots[it.id]?.let { s -> (s.complete || s.minor != null) && s.error == null && !s.scanLimited && s.warning == null } == true } && countedAssets.all { it.balanceKnown && it.quote != null && it.quote.state != QuoteState.STALE }
+    val valuationComplete get() = countedAccounts.all { snapshots[it.id]?.let { s -> (s.complete || s.minor != null && s.minor != TOKENS_UNREAD) && s.error == null && !s.scanLimited && s.warning == null } == true } && countedAssets.all { it.balanceKnown && it.quote != null && it.quote.state != QuoteState.STALE }
+    /** Balances the history chart has to leave out. */
+    val unknownBalances get() = countedAssets.count { !it.balanceKnown } + countedAccounts.count { snapshots[it.id]?.minor == TOKENS_UNREAD }
+    /** Names on saved rows count too: earlier versions remembered fewer names than some accounts have tokens. */
+    fun knownTokens(): Map<String, TokenMeta> = assets.filter { it.chain == Chain.TRON && it.contract != null && !it.isStaking }.associate { it.contract!! to TokenMeta(it.symbol, it.name, it.decimals) } + tokenMeta
 }
 fun isVisible(a: Asset, p: Preferences): Boolean = (p.revealHidden || !a.hidden) && (!p.hideZeroBalance || !a.balanceKnown || a.quantity.signum() != 0) && (!p.hideZeroValue || !a.balanceKnown || a.quote == null || a.quote.state == QuoteState.STALE || a.value.signum() != 0)
 fun nativePlaceholder(a: Account) = Asset("${a.id}:native", a.id, a.chain, a.chain.symbol, a.chain.title, BigDecimal.ZERO, decimals = a.chain.decimals, balanceKnown = false)
 
-/** Only a complete discovery may turn absent assets into zero balances. */
+/** Absent assets become zero only after a complete discovery, or when the gaps are known and they are not one of them. */
 fun mergeSnapshot(fresh: AccountSnapshot, old: AccountSnapshot?): AccountSnapshot {
+    val before = old?.assets.orEmpty().associateBy { it.id }
     // A zero token is only worth a row when it replaces a holding that was there before.
-    val current = fresh.assets.filter { a -> a.contract == null || a.quantity.signum() != 0 || old?.assets?.any { it.id == a.id } == true }.map { a ->
-        val previous = old?.assets?.find { it.id == a.id }
+    val current = fresh.assets.filter { a -> a.contract == null || a.quantity.signum() != 0 || a.id in before }.map { a ->
+        val previous = before[a.id]
         a.copy(hidden = previous?.hidden ?: false, quote = previous?.quote?.copy(state = QuoteState.STALE))
     }
-    val missing = old?.assets.orEmpty().filter { previous -> current.none { it.id == previous.id } }.map {
-        if (fresh.complete) it.copy(quantity = BigDecimal.ZERO, balanceKnown = true, quote = it.quote?.copy(state = QuoteState.STALE))
+    val listed = current.map { it.id }.toSet()
+    val missing = before.values.filter { it.id !in listed }.map {
+        if (fresh.complete || fresh.unread != null && it.contract != null && it.contract !in fresh.unread) it.copy(quantity = BigDecimal.ZERO, balanceKnown = true, quote = it.quote?.copy(state = QuoteState.STALE))
         else it.copy(quote = it.quote?.copy(state = QuoteState.STALE))
     }
     return fresh.copy(assets = current + missing)

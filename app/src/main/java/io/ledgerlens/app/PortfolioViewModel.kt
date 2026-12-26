@@ -31,7 +31,7 @@ class PortfolioViewModel(app: Application): AndroidViewModel(app) {
     private var storageLocked = false
     private val initial = try { store.load() } catch (e: Exception) { storageLocked = true; PortfolioState(message = "Encrypted portfolio cannot be opened. Data has not been overwritten.") }
     private val prices = BinancePrices(http, initial.spotMarkets)
-    private val balances = ChainBalances(http, initial.tokenMeta)
+    private val balances = ChainBalances(http, initial.knownTokens())
     private val mutableState = MutableStateFlow(initial)
     val state = mutableState.asStateFlow()
     private val saveMutex = Mutex()
@@ -145,9 +145,9 @@ class PortfolioViewModel(app: Application): AndroidViewModel(app) {
                 do {
                     val requested = requestedHistoryAssets
                     val batch = repository.load(requested)
-                    val latest = mutableState.value.countedAssets
-                    val points = withContext(Dispatchers.Default) { valuePortfolioHistory(latest, batch.histories, System.currentTimeMillis()) }
-                    mutableHistory.value = PortfolioHistory(points, loading = requestedHistoryAssets != requested, error = batch.error, unknownBalances = latest.count { !it.balanceKnown })
+                    val latest = mutableState.value
+                    val points = withContext(Dispatchers.Default) { valuePortfolioHistory(latest.countedAssets, batch.histories, System.currentTimeMillis()) }
+                    mutableHistory.value = PortfolioHistory(points, loading = requestedHistoryAssets != requested, error = batch.error, unknownBalances = latest.unknownBalances)
                 } while (requestedHistoryAssets != requested)
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) { mutableHistory.update { it.copy(error = e.message ?: "Historical prices unavailable") } }

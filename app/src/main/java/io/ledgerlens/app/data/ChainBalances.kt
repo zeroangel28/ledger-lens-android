@@ -8,15 +8,18 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.CancellationException
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.IOException
 import java.math.BigDecimal
 import java.math.BigInteger
 
+/** [rest] holds raw amounts of tokens whose names need their own queries. [gap] is the first row that could not be read at all. */
+class BalanceRead(val snapshot: AccountSnapshot, val rest: Map<String, String> = emptyMap(), internal val gap: String? = null)
 data class BtcReceiveCandidate(val index: Int, val highestUsed: Int)
 class ChainBalances(private val http: Http, cachedTokens: Map<String, TokenMeta> = emptyMap()) {
 
     private val tronMetadata = object : LinkedHashMap<String, TokenMeta>(32, 0.75f, true) {
         init { putAll(cachedTokens) }
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, TokenMeta>?) = size > 256
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, TokenMeta>?) = size > 2000
     }
 
     /** Symbols and decimals never change, so they are kept across restarts. */
@@ -24,7 +27,7 @@ class ChainBalances(private val http: Http, cachedTokens: Map<String, TokenMeta>
 
     private suspend fun tronMetadata(id: String, fetch: suspend () -> TokenMeta): TokenMeta {
         synchronized(tronMetadata) { tronMetadata[id] }?.let { return it }
-        val fresh = fetch()
+        val fresh = fetch().let { it.copy(symbol = it.symbol.take(32), name = it.name.take(128)) }
         require(fresh.decimals in 0..255)
         synchronized(tronMetadata) { tronMetadata[id] = fresh }
         return fresh
@@ -33,11 +36,13 @@ class ChainBalances(private val http: Http, cachedTokens: Map<String, TokenMeta>
         require(this >= BigInteger.valueOf(Int.MIN_VALUE.toLong()) && this <= BigInteger.valueOf(Int.MAX_VALUE.toLong())) { "Integer overflow in token metadata" }
         return toInt()
     }
-    suspend fun fetch(a: Account, p: Preferences): AccountSnapshot = when(a.chain) {
-        Chain.BTC -> btc(a, p)
-        Chain.ETH -> eth(a, p)
+    suspend fun fetch(a: Account, p: Preferences): AccountSnapshot = main(a, p).let { if (it.rest.isEmpty()) it.snapshot else names(a, p, it) }
+    /** What the first answers already contain. Only TRON can leave a rest; the other chains finish here. */
+    suspend fun main(a: Account, p: Preferences): BalanceRead = when(a.chain) {
+        Chain.BTC -> BalanceRead(btc(a, p))
+        Chain.ETH -> BalanceRead(eth(a, p))
         Chain.TRON -> tron(a, p)
-        Chain.ADA -> ada(a, p)
+        Chain.ADA -> BalanceRead(ada(a, p))
     }
     private fun native(a: Account, balance: BigDecimal) = Asset("${a.id}:native", a.id, a.chain, a.chain.symbol, a.chain.title, balance, decimals = a.chain.decimals)
     private fun token(a: Account, id: String, symbol: String, name: String, quantity: BigDecimal, decimals: Int) = Asset("${a.id}:$id", a.id, a.chain, symbol.take(32), name.take(128), quantity, id, decimals)
@@ -236,20 +241,18 @@ class ChainBalances(private val http: Http, cachedTokens: Map<String, TokenMeta>
         }
     }
 
-    private suspend fun tron(a: Account, p: Preferences): AccountSnapshot {
-        val key = p.tronGridKey.trim()
-        val headers = if (key.isEmpty()) emptyMap() else mapOf("TRON-PRO-API-KEY" to key)
+    private fun tronHeaders(p: Preferences) = p.tronGridKey.trim().let { if (it.isEmpty()) emptyMap() else mapOf("TRON-PRO-API-KEY" to it) }
+    private suspend fun tron(a: Account, p: Preferences): BalanceRead {
+        val headers = tronHeaders(p)
         val endpoint = "https://api.trongrid.io/v1/accounts/${a.address}"
         val response = readTronIndex("$endpoint?only_confirmed=true", headers)
         val rows = response.getJSONArray("data")
-        if (rows.length() == 0) return AccountSnapshot(listOf(native(a, BigDecimal.ZERO)))
+        if (rows.length() == 0) return BalanceRead(AccountSnapshot(listOf(native(a, BigDecimal.ZERO))))
         check(rows.length() == 1) { "Unexpected TronGrid account response" }
         val row = rows.getJSONObject(0)
         val assets = mutableListOf(native(a, rawAmount(row.optString("balance", "0"), 6)))
         val warnings = mutableListOf<String>()
         val pending = linkedMapOf<String, String>()
-        // Tokens other than USDT have no price here, so missing names never change the total.
-        val minor = mutableListOf<String>()
         try { assets += tronStaking(a, row, headers) }
         catch (e: CancellationException) { throw e }
         catch (e: Exception) { warnings += "TRON staking: " + (e.message ?: "query failed") }
@@ -268,7 +271,7 @@ class ChainBalances(private val http: Http, cachedTokens: Map<String, TokenMeta>
             }
         }
 
-        var keyRejected = false
+        var refusal: String? = null
         try {
             val inline = row.optJSONArray("trc20")
             if (inline != null) {
@@ -289,8 +292,9 @@ class ChainBalances(private val http: Http, cachedTokens: Map<String, TokenMeta>
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            warnings += e.message ?: "TRC-20 balance query failed"
-            keyRejected = e.isTronRequestLimited()
+            val reason = e.message ?: "TRC-20 balance query failed"
+            warnings += reason
+            if (e.isTronRequestLimited()) refusal = reason
         }
 
         pending.remove(usdt)?.let { raw ->
@@ -300,53 +304,69 @@ class ChainBalances(private val http: Http, cachedTokens: Map<String, TokenMeta>
                 warnings += e.message ?: "Invalid TRC-20 USDT balance"
             }
         }
-        for ((contract, raw) in pending) {
-            try {
-                val meta = tronMetadata(contract) {
-                    if (keyRejected) error("TRON token metadata deferred by provider limit")
-                    val decimals = BigInteger(tronConstant(a.address, contract, "decimals()", headers), 16).checkedInt()
-                    val symbol = abiString(tronConstant(a.address, contract, "symbol()", headers))
-                    val name = abiString(tronConstant(a.address, contract, "name()", headers))
-                    TokenMeta(symbol, name, decimals)
-                }
-                assets += token(a, contract, meta.symbol, meta.name, rawAmount(raw, meta.decimals), meta.decimals)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                minor += e.message ?: "TRC-20 query failed"
-                if (e.isTronRequestLimited()) keyRejected = true
-            }
+        // Tokens other than USDT have no price here, so missing names never change the total.
+        val rest = linkedMapOf<String, String>(); var gap: String? = null
+        fun list(id: String, raw: String) {
+            val meta = synchronized(tronMetadata) { tronMetadata[id] }
+            if (meta != null) assets += token(a, id, meta.symbol, meta.name, rawAmount(raw, meta.decimals), meta.decimals)
+            // An empty balance is not worth a query; merging clears the row it may have had.
+            else if (BigInteger(raw).signum() != 0) rest[id] = raw
         }
-
+        for ((contract, raw) in pending) list(contract, raw)
         val trc10 = row.optJSONArray("assetV2") ?: JSONArray()
         for (i in 0 until trc10.length()) {
             try {
                 val entry = trc10.getJSONObject(i)
-                val id = entry.getString("key")
-                val assetId = "trc10:$id"
-                val meta = tronMetadata(assetId) {
-                    if (keyRejected) error("TRON token metadata deferred by provider limit")
-                    val body = JSONObject().put("value", id)
-                    val result = JSONObject(http.post("https://api.trongrid.io/wallet/getassetissuebyid", body.toString(), headers))
-                    check(result.has("name") || result.has("abbr")) { "TRC-10 metadata unavailable" }
-                    fun decoded(field: String) = runCatching { result.getString(field).unhex().toString(Charsets.UTF_8) }.getOrDefault(id)
-                    TokenMeta(decoded("abbr"), decoded("name"), result.optInt("precision", 0))
-                }
-                assets += token(a, assetId, meta.symbol, meta.name, rawAmount(tronRawBalance(entry, "value"), meta.decimals), meta.decimals)
-            } catch (e: CancellationException) {
-                throw e
+                list("trc10:" + entry.getString("key"), tronRawBalance(entry, "value"))
             } catch (e: Exception) {
-                minor += e.message ?: "TRC-10 query failed"
-                if (e.isTronRequestLimited()) keyRejected = true
+                if (gap == null) gap = e.message ?: "TRC-10 query failed"
             }
         }
 
-        return AccountSnapshot(
+        return BalanceRead(AccountSnapshot(
             assets.distinctBy { it.id },
             warning = warnings.distinct().take(3).takeIf { it.isNotEmpty() }?.joinToString("\n"),
-            minor = minor.firstOrNull(),
-            complete = warnings.isEmpty() && minor.isEmpty()
-        )
+            minor = if (rest.isEmpty()) gap else listOfNotNull(refusal, TOKENS_UNREAD).joinToString("\n"),
+            complete = warnings.isEmpty() && gap == null && rest.isEmpty(),
+            unread = rest.keys.toSet().takeIf { warnings.isEmpty() && gap == null }
+        ), if (refusal == null) rest else emptyMap(), gap)
+    }
+
+    /** One token at a time, because TronGrid cannot describe several at once. [onBatch] gets the list so far after every ten. */
+    suspend fun names(a: Account, p: Preferences, main: BalanceRead, onBatch: suspend (AccountSnapshot) -> Unit = {}): AccountSnapshot {
+        val headers = tronHeaders(p); val assets = main.snapshot.assets.toMutableList(); val unread = main.rest.keys.toMutableSet()
+        var gap = main.gap; var offline = 0; var done = 0
+        fun soFar(minor: String?) = main.snapshot.copy(assets = assets.toList(), minor = minor, complete = minor == null && main.snapshot.warning == null,
+            unread = unread.toSet().takeIf { main.snapshot.unread != null })
+        for ((id, raw) in main.rest) {
+            try {
+                val meta = tronMetadata(id) { if (id.startsWith("trc10:")) trc10Meta(id.removePrefix("trc10:"), headers) else trc20Meta(a.address, id, headers) }
+                assets += token(a, id, meta.symbol, meta.name, rawAmount(raw, meta.decimals), meta.decimals)
+                unread -= id; offline = 0
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val reason = e.message ?: "TRON token query failed"
+                offline = if (e is IOException) offline + 1 else 0
+                // Without a connection every remaining token would wait for its own timeout.
+                if (e.isTronRequestLimited() || offline == 3) return soFar("$reason\n$TOKENS_UNREAD")
+                if (gap == null) gap = reason
+            }
+            if (++done % 10 == 0 && done < main.rest.size) onBatch(soFar(TOKENS_UNREAD))
+        }
+        return soFar(gap)
+    }
+    private suspend fun trc20Meta(owner: String, contract: String, headers: Map<String, String>): TokenMeta {
+        val decimals = BigInteger(tronConstant(owner, contract, "decimals()", headers), 16).checkedInt()
+        val symbol = abiString(tronConstant(owner, contract, "symbol()", headers))
+        val name = abiString(tronConstant(owner, contract, "name()", headers))
+        return TokenMeta(symbol, name, decimals)
+    }
+    private suspend fun trc10Meta(id: String, headers: Map<String, String>): TokenMeta {
+        val result = JSONObject(http.post("https://api.trongrid.io/wallet/getassetissuebyid", JSONObject().put("value", id).toString(), headers))
+        check(result.has("name") || result.has("abbr")) { "TRC-10 metadata unavailable" }
+        fun decoded(field: String) = runCatching { result.getString(field).unhex().toString(Charsets.UTF_8) }.getOrDefault(id)
+        return TokenMeta(decoded("abbr"), decoded("name"), result.optInt("precision", 0))
     }
 
     /** Staked, unstaking and unclaimed TRX. Stake 1.0 leftovers and TRX whose resources are delegated still belong to the owner. */
