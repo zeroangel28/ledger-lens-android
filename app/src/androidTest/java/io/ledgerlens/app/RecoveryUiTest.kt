@@ -20,14 +20,12 @@ class RecoveryUiTest {
         compose.setContent {
             LensTheme("dark") {
                 LensApp(PortfolioState(), emptyList(), null, {}, {}, {}, {}, {},
-                    { _, _, _ -> }, {}, {}, {}, {})
+                    {}, {}, {}, {})
             }
         }
         compose.onNodeWithText("首頁").assertDoesNotExist()
-        compose.onNodeWithText("持有資產").assertIsSelected()
-        compose.onNodeWithText("錢包總估值").assertIsDisplayed()
-        scrollToText("ADA／NIGHT 參考匯率").assertIsDisplayed()
-        scrollToText("ADA／ETH 參考匯率").assertIsDisplayed()
+        compose.onNodeWithText("資產").assertIsSelected()
+        scrollToText("參考匯率").assertIsDisplayed()
     }
 
     private fun scrollToText(text: String, substring: Boolean = false): SemanticsNodeInteraction {
@@ -48,14 +46,14 @@ class RecoveryUiTest {
             tron.id to AccountSnapshot(listOf(unknown), error = "api.trongrid.io: HTTP 429", at = 0, complete = false),
             ada.id to AccountSnapshot(listOf(known), at = now, lastAttemptAt = now)
         ), Preferences(theme = "dark", hideZeroBalance = true, hideZeroValue = true), updatedAt = now)
-        compose.setContent { LensTheme("dark") { LensApp(state, emptyList(), null, {}, {}, {}, {}, {}, { _, _, _ -> }, {}, {}, {}, {}) } }
-        scrollToText("單價（USDT） · 0.15").assertIsDisplayed()
+        compose.setContent { LensTheme("dark") { LensApp(state, emptyList(), null, {}, {}, {}, {}, {}, {}, {}, {}, {}) } }
+        scrollToText("TRON · 0.15 USDT").assertIsDisplayed()
         compose.onNodeWithText("餘額尚未取得").assertIsDisplayed()
         capture("recovery-prices.png")
         compose.onNodeWithText("帳戶").performClick()
-        scrollToText("TronGrid 拒絕或限制查詢。", substring = true).assertIsDisplayed()
-        capture("recovery-tron.png")
-        scrollToText("Cardano 已取消每日同步限制", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("DEMO TRON").performClick()
+        compose.onNodeWithText("TronGrid 拒絕或限制查詢。", substring = true).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("返回").performClick()
         compose.onNodeWithText("下次可同步持倉", substring = true).assertDoesNotExist()
         capture("recovery-cardano.png")
     }
@@ -65,7 +63,7 @@ class RecoveryUiTest {
         compose.setContent {
             LensTheme("system") {
                 LensApp(PortfolioState(), emptyList(), null, {}, {}, {}, {}, {},
-                    { _, _, _ -> }, {}, {}, {}, {})
+                    {}, {}, {}, {})
             }
         }
         compose.onNodeWithText("設定").performClick()
@@ -76,9 +74,10 @@ class RecoveryUiTest {
         var saved = Preferences()
         compose.setContent {
             var state by remember { mutableStateOf(PortfolioState()) }
-            LensTheme("system") { LensApp(state, emptyList(), null, {}, {}, {}, {}, {}, { _, _, _ -> }, { saved = it; state = state.copy(preferences = it) }, {}, {}, {}) }
+            LensTheme("system") { LensApp(state, emptyList(), null, {}, {}, {}, {}, {}, { saved = it; state = state.copy(preferences = it) }, {}, {}, {}) }
         }
         compose.onNodeWithText("設定").performClick()
+        compose.onNodeWithText("資料來源").performClick()
         scrollToText("TronGrid API key").performTextInput("test-data-service-key")
         scrollToText("前往 TronGrid 建立 API key").assertIsDisplayed()
         scrollToText("儲存設定").performClick()
@@ -90,17 +89,16 @@ class RecoveryUiTest {
         val account = Account("eth", "DEMO ETH", Chain.ETH, Chain.ETH.path(0), "DEMO", "DEMO ADDRESS")
         val asset = nativePlaceholder(account).copy(quantity = BigDecimal.ONE, balanceKnown = true)
         val state = PortfolioState(listOf(account), mapOf(account.id to AccountSnapshot(listOf(asset))))
-        compose.setContent { LensTheme("system") { LensApp(state, emptyList(), null, {}, {}, {}, {}, {}, { _, _, _ -> }, {}, {}, {}, {}) } }
+        compose.setContent { LensTheme("system") { LensApp(state, emptyList(), null, {}, {}, {}, {}, {}, {}, {}, {}, {}) } }
         compose.onNodeWithText("0.00").assertDoesNotExist()
-        scrollToText("單價（USDT） · —").assertIsDisplayed()
+        scrollToText("Ethereum · 無報價").assertIsDisplayed()
     }
-    @Test fun holdingsButtonRefreshesAgainWithoutConfusingItWithPrices() {
+    @Test fun oneButtonRefreshesPricesAndHoldingsEveryTime() {
         val account = Account("ada", "Fixture ADA", Chain.ADA, Chain.ADA.path(0), "public", "public address")
         val state = PortfolioState(listOf(account), mapOf(account.id to AccountSnapshot(listOf(nativePlaceholder(account)))))
-        var balances = 0; var prices = 0
-        compose.setContent { LensTheme("light") { LensApp(state, emptyList(), null, { balances++ }, {}, {}, {}, {}, { _, _, _ -> }, {}, {}, {}, {}, onPrices = { prices++ }) } }
-        scrollToText("更新持倉餘額").performClick().performClick()
-        scrollToText("更新價格 · 前景每 30 秒").performClick()
-        compose.runOnIdle { assertEquals(2, balances); assertEquals(1, prices) }
+        var balances = 0
+        compose.setContent { LensTheme("light") { LensApp(state, emptyList(), null, { balances++ }, {}, {}, {}, {}, {}, {}, {}, {}) } }
+        compose.onNodeWithContentDescription("更新價格與餘額").performClick().performClick()
+        compose.runOnIdle { assertEquals(2, balances) }
     }
 }

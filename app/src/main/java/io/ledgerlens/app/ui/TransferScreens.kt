@@ -9,10 +9,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -23,6 +25,10 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
 import androidx.compose.ui.window.DialogProperties
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.MultiFormatWriter
@@ -30,13 +36,18 @@ import io.ledgerlens.app.model.*
 import java.math.BigDecimal
 
 private fun number(n: BigDecimal) = n.stripTrailingZeros().toPlainString()
-@Composable private fun TransferWindow(title: String, s: Strings, locked: Boolean, onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    Dialog(onDismissRequest = { if (!locked) onClose() }, properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnBackPress = !locked, dismissOnClickOutside = false)) {
+@Composable internal fun TransferWindow(title: String, s: Strings, locked: Boolean, onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    Dialog(onDismissRequest = { if (!locked) onClose() }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false, dismissOnBackPress = !locked, dismissOnClickOutside = false)) {
+        val view = LocalView.current; val lightBars = MaterialTheme.colorScheme.background.luminance() > 0.5f
+        SideEffect { (view.parent as? DialogWindowProvider)?.window?.let { window ->
+            window.setDimAmount(0f)
+            WindowCompat.getInsetsController(window, view).apply { isAppearanceLightStatusBars = lightBars; isAppearanceLightNavigationBars = lightBars }
+        } }
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(Modifier.safeDrawingPadding().imePadding()) {
-                Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f).padding(12.dp))
-                    IconButton(onClick = onClose, enabled = !locked) { Icon(Icons.Outlined.Close, s["close"]) }
+                Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onClose, enabled = !locked) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, s["back"]) }
+                    Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f).padding(8.dp))
                 }
                 Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(20.dp), content = content)
             }
@@ -58,93 +69,94 @@ private fun number(n: BigDecimal) = n.stripTrailingZeros().toPlainString()
         val pixels = IntArray(640 * 640) { i -> if (matrix[i % 640, i / 640]) android.graphics.Color.BLACK else android.graphics.Color.WHITE }
         Bitmap.createBitmap(pixels, 640, 640, Bitmap.Config.ARGB_8888).asImageBitmap()
     }
-    TransferWindow(s["receive"], s, busy, onClose) {
-        Text(a.name, style = MaterialTheme.typography.titleLarge)
-        Text((asset?.symbol ?: a.chain.symbol) + " · " + a.chain.title + " · Mainnet", color = MaterialTheme.colorScheme.primary)
+    TransferWindow(s["receive"] + " " + (asset?.symbol ?: a.chain.symbol), s, busy, onClose) {
+        Text(s["onlyNetwork"].format(a.chain.title), style = MaterialTheme.typography.titleMedium)
+        Text(a.name, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Image(qr, s["receiveQr"], Modifier.align(Alignment.CenterHorizontally).widthIn(max = 260.dp).fillMaxWidth().aspectRatio(1f).background(Color.White))
+        Text(receiving.address, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodyLarge)
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            OutlinedButton(onClick = { clipboard.setText(AnnotatedString(receiving.address)); copied = true }, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) { Text(s[if (copied) "copied" else "copy"]) }
+            OutlinedButton(onClick = { context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, receiving.address), s["share"])) }, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) { Text(s["share"]) }
+        }
+        if (!a.watchOnly) {
+            Button(onClick = { if (connection == null) onConnect() else onVerify(selectedIndex) }, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(s[if (connection == null) "connectVerify" else "verifyAddress"]) }
+            Text(s["verifyHint"], color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+        }
+        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (a.canRotateReceivingAddress) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            HorizontalDivider()
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { selectedIndex-- }, enabled = !busy && selectedIndex > 0) { Icon(Icons.Outlined.ChevronLeft, s["previousReceive"]) }
                 Text(s["receiveNumber"] + " #" + (selectedIndex + 1), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                IconButton(onClick = { selectedIndex++ }, enabled = !busy && selectedIndex < a.receiveIndex) { Icon(Icons.Outlined.ChevronRight, s["nextReceive"], modifier = Modifier.padding(end = 8.dp)) }
+                IconButton(onClick = { selectedIndex++ }, enabled = !busy && selectedIndex < a.receiveIndex) { Icon(Icons.Outlined.ChevronRight, s["nextReceive"]) }
             }
-            Text("m/" + receiving.path, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
-            if (onGenerate != null) FilledTonalButton(onClick = onGenerate, enabled = !busy && a.receiveIndex < MAX_RECEIVE_INDEX, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
-                Icon(Icons.Outlined.Add, null); Spacer(Modifier.width(8.dp)); Text(s[if (busy) "updating" else "newReceive"])
-            }
-            Text(s[if (a.chain == Chain.BTC) "btcNewReceiveHint" else "adaNewReceiveHint"], color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-        } else Text(s["singleReceiveHint"], color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-        Image(qr, s["receiveQr"], Modifier.fillMaxWidth().aspectRatio(1f).background(Color.White))
-        Text(receiving.address, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodyMedium)
-        Text(s["receiveHint"], color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Button(onClick = { clipboard.setText(AnnotatedString(receiving.address)); copied = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
-            Icon(Icons.Outlined.ContentCopy, null); Spacer(Modifier.width(8.dp)); Text(s[if (copied) "copied" else "copy"])
-        }
-        OutlinedButton(onClick = { context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, receiving.address), s["share"])) }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(s["share"]) }
-        OutlinedButton(onClick = { if (connection == null) onConnect() else onVerify(selectedIndex) }, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(s[if (connection == null) "connect" else "verifyAddress"]) }
+            if (onGenerate != null) TextButton(onClick = onGenerate, enabled = !busy && a.receiveIndex < MAX_RECEIVE_INDEX, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(s[if (busy) "updating" else "newReceive"]) }
+            Text(s["newReceiveHint"], color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+        } else Text(s[if (a.watchOnly) "watchReceiveHint" else "singleReceiveHint"], color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+        if (!a.watchOnly) Advanced(s) { Text("m/" + receiving.path, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) }
     }
 }
 
 @Composable fun SendScreen(form: TransferUi, asset: Asset, account: Account, s: Strings, connection: String?, onClose: () -> Unit, onConnect: () -> Unit,
-    onEdit: (String, String, Boolean) -> Unit, onScan: () -> Unit, onPrepare: () -> Unit, onConfirm: () -> Unit) {
+    onEdit: (String, String, Boolean) -> Unit, onScan: () -> Unit, onPrepare: () -> Unit, onConfirm: () -> Unit, newRecipient: Boolean = false, privacy: Boolean = false, onActivity: () -> Unit = onClose) {
     val clipboard = LocalClipboardManager.current
-    TransferWindow(s["send"] + " " + asset.symbol, s, form.working, onClose) {
-        Text(account.name + " · " + asset.chain.title + " Mainnet", color = MaterialTheme.colorScheme.primary)
-        Text(s["from"] + "\n" + account.address, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
-        if (form.stage == "submitted") {
-            Icon(Icons.Outlined.HourglassTop, null, Modifier.size(40.dp), tint = MaterialTheme.colorScheme.primary)
-            Text(s["submittedHint"], style = MaterialTheme.typography.titleMedium)
-            Button(onClick = onClose, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(s["close"]) }
-        } else if (form.draft == null) {
-            OutlinedTextField(form.recipient, { onEdit(it, form.amount, form.maximum) }, label = { Text(s["recipient"]) }, enabled = !form.working, modifier = Modifier.fillMaxWidth(), minLines = 2, maxLines = 4)
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedButton(onClick = { onEdit(clipboard.getText()?.text.orEmpty().trim(), form.amount, form.maximum) }, enabled = !form.working, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text(s["paste"]) }
-                OutlinedButton(onClick = onScan, enabled = !form.working, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Icon(Icons.Outlined.QrCodeScanner, null); Spacer(Modifier.width(8.dp)); Text(s["scanQr"]) }
+    var amountStep by rememberSaveable(asset.id) { mutableStateOf(false) }
+    val draft = form.draft; val signing = form.working && draft != null; val big = Modifier.fillMaxWidth().heightIn(min = 52.dp)
+    val back = { when { form.stage == "submitted" -> onClose(); draft != null -> onEdit(form.recipient, form.amount, form.maximum); amountStep -> amountStep = false; else -> onClose() } }
+    TransferWindow(s[when { signing -> "signTitle"; draft != null -> "reviewTransaction"; else -> "send" }] + if (draft == null) " " + asset.symbol else "", s, form.working, back) {
+        if (form.stage != "submitted") LinearProgressIndicator(progress = { if (draft != null) 1f else if (amountStep) 2 / 3f else 1 / 3f }, modifier = Modifier.fillMaxWidth())
+        when {
+            form.stage == "submitted" -> {
+                Icon(Icons.Outlined.HourglassTop, null, Modifier.size(40.dp), tint = MaterialTheme.colorScheme.primary)
+                Text(s["sentTitle"], style = MaterialTheme.typography.headlineSmall); Text(s["sentBody"], color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Button(onClick = onActivity, modifier = big) { Text(s["viewProgress"]) }
+                TextButton(onClick = onClose, modifier = big) { Text(s["close"]) }
             }
-            OutlinedTextField(form.amount, { onEdit(form.recipient, it, false) }, label = { Text(s["amount"] + " · " + asset.symbol) }, enabled = !form.working && !form.maximum,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.fillMaxWidth())
-            FilterChip(selected = form.maximum, onClick = { onEdit(form.recipient, form.amount, !form.maximum) }, enabled = !form.working, label = { Text(s["maximum"]) })
-            Text(s["prepareHint"], color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (connection == null) OutlinedButton(onClick = onConnect, enabled = !form.working, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(s["connect"]) }
-            Button(onClick = onPrepare, enabled = !form.working && form.recipient.isNotBlank() && (form.maximum || form.amount.isNotBlank()), modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(s["estimateReview"]) }
-        } else {
-            val draft = form.draft
-            Text(s["reviewTransaction"], style = MaterialTheme.typography.titleLarge)
-            Text(s["recipient"], style = MaterialTheme.typography.labelLarge)
-            Text(draft.recipient, fontFamily = FontFamily.Monospace)
-            ReviewLine(s["amount"], number(draft.amount) + " " + draft.symbol)
-            ReviewLine(s["networkFee"], "≤ " + number(draft.fee) + " " + draft.chain.symbol)
-            if (draft.extraNative.signum() > 0) ReviewLine(s["attachedAda"], number(draft.extraNative) + " ADA")
-            val native = asset.contract == null
-            ReviewLine(s["totalDebit"], if (native) number(draft.amount + draft.fee) + " " + draft.symbol else number(draft.amount) + " " + draft.symbol + " + ≤ " + number(draft.fee + draft.extraNative) + " " + draft.chain.symbol)
-            Text(s["reviewWarning"], color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (connection == null) OutlinedButton(onClick = onConnect, enabled = !form.working, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(s["connect"]) }
-            Button(onClick = onConfirm, enabled = !form.working && connection != null, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Icon(Icons.Outlined.Security, null); Spacer(Modifier.width(8.dp)); Text(s["confirmOnLedger"]) }
-            TextButton(onClick = { onEdit(form.recipient, form.amount, form.maximum) }, enabled = !form.working) { Text(s["edit"]) }
+            draft != null -> {
+                Text(number(draft.amount) + " " + draft.symbol, style = MaterialTheme.typography.headlineMedium)
+                Text(s["recipient"], style = MaterialTheme.typography.labelLarge)
+                Text(draft.recipient, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodyLarge)
+                if (signing) {
+                    Text(s["signCompare"], style = MaterialTheme.typography.titleMedium)
+                    Text(s["signAfter"].format(draft.chain.title), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else {
+                    if (newRecipient) Notice(s["newRecipient"], Icons.Outlined.Info)
+                    val native = asset.contract == null
+                    Column {
+                        DetailLine(s["from"], account.name)
+                        DetailLine(s["network"], draft.chain.title + " · Mainnet")
+                        DetailLine(s["networkFee"], "≤ " + number(draft.fee) + " " + draft.chain.symbol)
+                        if (draft.extraNative.signum() > 0) DetailLine(s["attachedAda"], number(draft.extraNative) + " ADA")
+                        DetailLine(s["totalDebit"], if (native) number(draft.amount + draft.fee) + " " + draft.symbol else number(draft.amount) + " " + draft.symbol + " + ≤ " + number(draft.fee + draft.extraNative) + " " + draft.chain.symbol)
+                    }
+                    Text(s["openAppFirst"].format(draft.chain.title), style = MaterialTheme.typography.titleMedium)
+                    Text(s["reviewWarning"], color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (connection == null) OutlinedButton(onClick = onConnect, modifier = big) { Text(s["connect"]) }
+                }
+                Button(onClick = onConfirm, enabled = !form.working && connection != null, modifier = big) { Icon(Icons.Outlined.Security, null); Spacer(Modifier.width(8.dp)); Text(s["confirmOnLedger"]) }
+                if (!signing) TextButton(onClick = { onEdit(form.recipient, form.amount, form.maximum) }, modifier = big) { Text(s["edit"]) }
+            }
+            !amountStep -> {
+                OutlinedTextField(form.recipient, { onEdit(it, form.amount, form.maximum) }, label = { Text(s["recipient"] + " · " + asset.chain.title) }, modifier = Modifier.fillMaxWidth(), minLines = 2, maxLines = 4)
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    OutlinedButton(onClick = onScan, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) { Icon(Icons.Outlined.QrCodeScanner, null); Spacer(Modifier.width(8.dp)); Text(s["scanQr"]) }
+                    OutlinedButton(onClick = { onEdit(clipboard.getText()?.text.orEmpty().trim(), form.amount, form.maximum) }, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) { Text(s["paste"]) }
+                }
+                Text(s["networkMustMatch"].format(asset.chain.title), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Button(onClick = { amountStep = true }, enabled = form.recipient.isNotBlank(), modifier = big) { Text(s["wizStart"]) }
+            }
+            else -> {
+                val typed = form.amount.toBigDecimalOrNull()
+                val over = !form.maximum && asset.balanceKnown && typed != null && typed > asset.quantity
+                OutlinedTextField(form.amount, { onEdit(form.recipient, it, false) }, label = { Text(s["amount"] + " · " + asset.symbol) }, enabled = !form.working && !form.maximum, isError = over,
+                    supportingText = { Text(if (over) s["overBalance"] else s["available"] + " " + if (privacy) "••••" else if (asset.balanceKnown) number(asset.quantity) + " " + asset.symbol else s["unknownBalance"]) },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.fillMaxWidth())
+                FilterChip(selected = form.maximum, onClick = { onEdit(form.recipient, form.amount, !form.maximum) }, enabled = !form.working, label = { Text(s["maximum"]) })
+                Text(s["feeNote"].format(asset.chain.symbol), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Button(onClick = onPrepare, enabled = !form.working && form.recipient.isNotBlank() && !over && (form.maximum || typed != null && typed.signum() > 0), modifier = big) { Text(s["estimateReview"]) }
+            }
         }
         if (form.working) { LinearProgressIndicator(Modifier.fillMaxWidth()); Text(s[form.stage ?: "preparing"]) }
         form.error?.let { Text(s.explain(it), color = MaterialTheme.colorScheme.error) }
-        Text(s["security"], style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
-@Composable private fun ReviewLine(label: String, value: String) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) { Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant); Text(value, style = MaterialTheme.typography.titleMedium) }
-}
-
-@Composable fun TransferHistory(records: List<TransferRecord>, s: Strings, onRefresh: () -> Unit) {
-    val clipboard = LocalClipboardManager.current
-    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Text(s["transactions"], style = MaterialTheme.typography.titleLarge)
-        OutlinedButton(onClick = onRefresh, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(s["checkStatus"]) }
-        records.take(50).forEach { r ->
-            OutlinedCard(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(r.amount + " " + r.symbol + " · " + r.chain.title, style = MaterialTheme.typography.titleMedium)
-                    Text(s["tx" + r.status.name], color = if (r.status == TransferStatus.FAILED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
-                    Text(r.txid, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
-                    r.error?.let { Text(s.explain(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
-                    TextButton(onClick = { clipboard.setText(AnnotatedString(r.txid)) }) { Text(s["copyTxid"]) }
-                }
-            }
-        }
     }
 }

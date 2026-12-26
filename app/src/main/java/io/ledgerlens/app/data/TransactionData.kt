@@ -26,7 +26,7 @@ class TransactionData(private val http: Http) {
         check(!it.has("Error")) { "TRON query failed: ${it.optString("Error")}" }
     }
     suspend fun prepare(a: Account, asset: Asset, recipient: String, units: BigInteger, maximum: Boolean, p: Preferences): JSONObject {
-        require(canTransfer(asset) && asset.accountId == a.id)
+        require(!a.watchOnly && canTransfer(asset) && asset.accountId == a.id)
         return when (a.chain) {
             Chain.ETH -> ethereum(a, asset, recipient, units, maximum, p)
             Chain.TRON -> tronData(a, asset, recipient, units, maximum, p)

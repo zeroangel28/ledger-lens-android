@@ -76,6 +76,7 @@ class ChainBalances(private val http: Http) {
     }
     private suspend fun btc(a: Account, p: Preferences): AccountSnapshot {
         var sum = BigDecimal.ZERO; var capped = false; var highestUsed = -1
+        fun confirmedAmount(data: JSONObject) = data.getJSONObject("chain_stats").let { rawAmount((it.getLong("funded_txo_sum") - it.getLong("spent_txo_sum")).toString(), 8) }
         var preferred = "https://mempool.space/api"
         suspend fun addressInfo(address: String): JSONObject {
             var failure: Exception? = null
@@ -90,6 +91,7 @@ class ChainBalances(private val http: Http) {
             }
             throw failure ?: IllegalStateException("BTC providers unavailable")
         }
+        if (a.watchOnly) return AccountSnapshot(listOf(native(a, confirmedAmount(addressInfo(a.address)))))
         var nextRequestAt = System.nanoTime()
         for (branch in 0..1) {
             var gap = 0; var i = 0
@@ -105,7 +107,7 @@ class ChainBalances(private val http: Http) {
                 if (branch == 0 && used) highestUsed = i - 1
                 gap = if (used) 0 else gap + 1
                 // Show confirmed holdings. Pending outgoing/incoming are not silently folded in.
-                sum += rawAmount((confirmed.getLong("funded_txo_sum") - confirmed.getLong("spent_txo_sum")).toString(), 8)
+                sum += confirmedAmount(data)
             }
             if (continueReceiveDiscovery(gap, i, branch, a, p)) capped = true
         }
@@ -142,6 +144,15 @@ class ChainBalances(private val http: Http) {
             throw e
         } catch (e: Exception) {
             warnings += e.message ?: "Ethereum token query failed"
+            // The index is down: read verified contracts directly so common tokens never disappear.
+            for ((contract, symbol, decimals) in PriceMapping.ethFallback) {
+                if (assets.any { it.contract == contract }) continue
+                try {
+                    val balance = ethTokenBalance(a, rpcUrl, contract)
+                    // An explicit zero replaces a previously cached holding that has been spent.
+                    assets += token(a, contract, symbol, symbol, BigDecimal(balance, decimals), decimals)
+                } catch (e: CancellationException) { throw e } catch (_: Exception) { }
+            }
         }
 
         assets.add(0, nativeBalance.await())
@@ -160,17 +171,17 @@ class ChainBalances(private val http: Http) {
         )
     }
 
-    private suspend fun ethPaxg(a: Account, rpcUrl: String): Asset {
+    private suspend fun ethPaxg(a: Account, rpcUrl: String) = token(a, ETH_PAXG_CONTRACT, "PAXG", "PAX Gold", BigDecimal(ethTokenBalance(a, rpcUrl, ETH_PAXG_CONTRACT), 18), 18)
+    private suspend fun ethTokenBalance(a: Account, rpcUrl: String, contract: String): BigInteger {
         require(a.address.matches(Regex("0x[0-9a-fA-F]{40}")))
         val call = JSONObject()
-            .put("to", ETH_PAXG_CONTRACT)
+            .put("to", contract)
             .put("data", "0x70a08231" + a.address.substring(2).lowercase().padStart(64, '0'))
         val body = JSONObject().put("jsonrpc", "2.0").put("id", 1)
             .put("method", "eth_call").put("params", JSONArray().put(call).put("latest"))
         val result = JSONObject(http.post(rpcUrl, body.toString())).getString("result")
-        require(result.matches(Regex("0x[0-9a-fA-F]{64}"))) { "Invalid PAXG balance response" }
-        val balance = BigInteger(result.substring(2), 16)
-        return token(a, ETH_PAXG_CONTRACT, "PAXG", "PAX Gold", BigDecimal(balance, 18), 18)
+        require(result.matches(Regex("0x[0-9a-fA-F]{64}"))) { "Invalid token balance response" }
+        return BigInteger(result.substring(2), 16)
     }
 
     private suspend fun discoverEthTokens(a: Account, p: Preferences, rpcUrl: String, assets: MutableList<Asset>) {
@@ -231,6 +242,9 @@ class ChainBalances(private val http: Http) {
         val assets = mutableListOf(native(a, rawAmount(row.optString("balance", "0"), 6)))
         val warnings = mutableListOf<String>()
         val pending = linkedMapOf<String, String>()
+        try { assets += tronStaking(a, row, headers) }
+        catch (e: CancellationException) { throw e }
+        catch (e: Exception) { warnings += "TRON staking: " + (e.message ?: "query failed") }
         val usdt = "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t"
 
         fun readBalances(list: JSONArray) {
@@ -326,6 +340,28 @@ class ChainBalances(private val http: Http) {
         )
     }
 
+    /** Staked, unstaking and unclaimed TRX. Stake 1.0 leftovers and TRX whose resources are delegated still belong to the owner. */
+    private suspend fun tronStaking(a: Account, row: JSONObject, headers: Map<String, String>): List<Asset> {
+        fun JSONArray?.sum(field: String) = this?.let { rows -> (0 until rows.length()).fold(BigInteger.ZERO) { total, i -> total + BigInteger(rows.getJSONObject(i).optString(field, "0")) } } ?: BigInteger.ZERO
+        fun JSONObject?.amount(field: String) = BigInteger(this?.optString(field, "0") ?: "0")
+        val resource = row.optJSONObject("account_resource")
+        val frozen = row.optJSONArray("frozenV2").sum("amount") + row.optJSONArray("frozen").sum("frozen_balance") +
+            resource?.optJSONObject("frozen_balance_for_energy").amount("frozen_balance") +
+            row.amount("delegated_frozenV2_balance_for_bandwidth") + resource.amount("delegated_frozenV2_balance_for_energy") +
+            row.amount("delegated_frozen_balance_for_bandwidth") + resource.amount("delegated_frozen_balance_for_energy")
+        val unfreezing = row.optJSONArray("unfrozenV2").sum("unfreeze_amount")
+        val result = mutableListOf<Asset>()
+        if (frozen.signum() > 0) result += stakingAsset(a, STAKING_FROZEN, rawAmount(frozen.toString(), 6))
+        if (unfreezing.signum() > 0) result += stakingAsset(a, STAKING_UNFREEZING, rawAmount(unfreezing.toString(), 6))
+        // Only voters earn rewards, so other accounts spend no extra request.
+        if ((row.optJSONArray("votes")?.length() ?: 0) > 0) {
+            val reward = JSONObject(http.post("https://api.trongrid.io/wallet/getReward", JSONObject().put("address", a.address).put("visible", true).toString(), headers))
+            val amount = BigInteger(reward.get("reward").toString())
+            if (amount.signum() > 0) result += stakingAsset(a, STAKING_REWARD, rawAmount(amount.toString(), 6))
+        }
+        return result
+    }
+
     private fun tronRawBalance(row: JSONObject, field: String): String {
         val raw = row.get(field).toString()
         require(raw.matches(Regex("[0-9]+"))) { "Invalid TRON token balance" }
@@ -359,6 +395,7 @@ class ChainBalances(private val http: Http) {
     }
     private suspend fun adaKoios(a: Account, p: Preferences): AccountSnapshot {
         val base = "https://api.koios.rest/api/v1"
+        if (a.watchOnly) return koiosHoldings(a, base, listOf(a.address), false, -1, null)
         val stake = AddressCodec.stake(a.publicKey)
         val discovery = JSONObject().put("_stake_addresses", JSONArray().put(stake)).put("_first_only", false).put("_empty", false)
         val rows = JSONArray(http.post("$base/account_addresses", discovery.toString()))
@@ -377,7 +414,9 @@ class ChainBalances(private val http: Http) {
         }
         val directScan = found.isEmpty()
         val owned = if (directScan) derived.toList() else found.filter { it in derived }
-        val limited = directScan || found.any { it !in derived }
+        return koiosHoldings(a, base, owned, directScan || found.any { it !in derived }, highestUsed, stake)
+    }
+    private suspend fun koiosHoldings(a: Account, base: String, owned: List<String>, limited: Boolean, highestUsed: Int, stake: String?): AccountSnapshot {
         var amount = BigDecimal.ZERO
         for (batch in owned.chunked(40)) {
             val body = JSONObject().put("_addresses", JSONArray(batch))
@@ -390,6 +429,18 @@ class ChainBalances(private val http: Http) {
             }
         }
         val assets = mutableListOf(native(a, amount))
+        var rewardWarning: String? = null
+        try {
+            // Delegated ADA stays in the wallet balance; only unwithdrawn rewards are held elsewhere.
+            if (stake != null) {
+                val info = JSONArray(http.post("$base/account_info", JSONObject().put("_stake_addresses", JSONArray().put(stake)).toString()))
+                if (info.length() > 0) {
+                    val account = info.getJSONObject(0); check(account.getString("stake_address") == stake) { "Cardano provider returned the wrong stake account" }
+                    rawAmount(account.optString("rewards_available", "0"), 6).let { if (it.signum() > 0) assets += stakingAsset(a, STAKING_REWARD, it) }
+                }
+            }
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) { rewardWarning = "Cardano rewards: " + (e.message ?: "query failed") }
         try {
             val totals = mutableMapOf<String, BigDecimal>()
             val scales = mutableMapOf<String, Int>()
@@ -416,13 +467,14 @@ class ChainBalances(private val http: Http) {
                 val name = runCatching { unit.drop(56).unhex().toString(Charsets.UTF_8) }.getOrDefault(unit.take(12)).ifBlank { unit.take(12) }
                 assets += token(a, unit, name, name, quantity, scales.getValue(unit))
             }
-            return AccountSnapshot(assets, scanLimited = limited, complete = !limited, highestUsedReceiveIndex = highestUsed)
+            return AccountSnapshot(assets, scanLimited = limited, warning = rewardWarning, complete = !limited && rewardWarning == null, highestUsedReceiveIndex = highestUsed)
         } catch (e: CancellationException) { throw e }
         catch (e: Exception) { return AccountSnapshot(assets, warning = e.message ?: "Cardano token query failed", scanLimited = limited, complete = false, highestUsedReceiveIndex = highestUsed) }
     }
     private suspend fun ada(a: Account, p: Preferences): AccountSnapshot {
         if (p.blockfrostKey.isBlank()) return adaKoios(a, p)
         val headers = mapOf("project_id" to p.blockfrostKey)
+        if (a.watchOnly) return blockfrostHoldings(a, headers, listOf(a.address), false, -1, null)
         val stake = AddressCodec.stake(a.publicKey)
         // Stake-linked discovery followed by payment-key validation avoids accepting mangled addresses.
         val derived = mutableSetOf<String>(); val receivingIndices = mutableMapOf<String, Int>()
@@ -445,13 +497,22 @@ class ChainBalances(private val http: Http) {
             for (branch in 0..1) for (i in 0 until maxOf(p.scanGap, if (branch == 0) a.receiveIndex + 1 else 0)) found += AddressCodec.cardano(a.publicKey, branch, i)
         }
         val owned = found.distinct().filter { it in derived }; val capped = found.any { it !in derived }
+        val highestUsed = if (directScan) -1 else found.mapNotNull { receivingIndices[it] }.maxOrNull() ?: -1
+        return blockfrostHoldings(a, headers, owned, capped, highestUsed, stake)
+    }
+    private suspend fun blockfrostHoldings(a: Account, headers: Map<String, String>, owned: List<String>, capped: Boolean, highestUsed: Int, stake: String?): AccountSnapshot {
         var ada = BigDecimal.ZERO; val tokens = mutableMapOf<String, BigDecimal>()
         for (address in owned) {
             val info = try { JSONObject(http.get("https://cardano-mainnet.blockfrost.io/api/v0/addresses/$address", headers)) } catch (e: Exception) { if (e.message?.endsWith("HTTP 404") == true) continue else throw e }
             val amounts = info.getJSONArray("amount")
             for (i in 0 until amounts.length()) { val amount = amounts.getJSONObject(i); val unit = amount.getString("unit"); val q = BigDecimal(amount.getString("quantity")); if (unit == "lovelace") ada += q.movePointLeft(6) else tokens[unit] = (tokens[unit] ?: BigDecimal.ZERO) + q }
         }
-        val assets = mutableListOf(native(a, ada))
+        val assets = mutableListOf(native(a, ada)); var warning: String? = null
+        if (stake != null) try {
+            val account = JSONObject(http.get("https://cardano-mainnet.blockfrost.io/api/v0/accounts/$stake", headers))
+            rawAmount(account.optString("withdrawable_amount", "0"), 6).let { if (it.signum() > 0) assets += stakingAsset(a, STAKING_REWARD, it) }
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) { if ((e as? ApiException)?.status != 404) warning = "Cardano rewards: " + (e.message ?: "query failed") }
         for ((unit, quantity) in tokens) {
             val info = JSONObject(http.get("https://cardano-mainnet.blockfrost.io/api/v0/assets/$unit", headers))
             val metadata = info.optJSONObject("metadata")
@@ -459,7 +520,6 @@ class ChainBalances(private val http: Http) {
             val fallback = runCatching { unit.drop(56).unhex().toString(Charsets.UTF_8) }.getOrDefault(unit.take(12))
             assets += token(a, unit, metadata?.optString("ticker")?.takeIf { it.isNotBlank() } ?: fallback, metadata?.optString("name")?.takeIf { it.isNotBlank() } ?: fallback, quantity.movePointLeft(decimals), decimals)
         }
-        val highestUsed = if (directScan) -1 else found.mapNotNull { receivingIndices[it] }.maxOrNull() ?: -1
-        return AccountSnapshot(assets, scanLimited = capped, highestUsedReceiveIndex = highestUsed)
+        return AccountSnapshot(assets, scanLimited = capped, warning = warning, complete = warning == null, highestUsedReceiveIndex = highestUsed)
     }
 }

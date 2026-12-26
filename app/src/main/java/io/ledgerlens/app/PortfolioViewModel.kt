@@ -72,6 +72,8 @@ class PortfolioViewModel(app: Application): AndroidViewModel(app) {
     private val quoteMutex = Mutex()
     private var foregroundJob: Job? = null
     private var transport: LedgerTransport? = null
+    /** How to reach the device again: opening another Ledger app drops the current USB/BLE session. */
+    private var reopen: (suspend () -> LedgerTransport)? = null
     private val engine = SigningEngine(app)
     private val transactions = TransactionData(http)
     private val mutableTransfer = MutableStateFlow(TransferUi())
@@ -82,6 +84,24 @@ class PortfolioViewModel(app: Application): AndroidViewModel(app) {
     val devices = mutableDevices.asStateFlow()
     private val mutableConnection = MutableStateFlow<String?>(null)
     val connection = mutableConnection.asStateFlow()
+    private val mutableWizard = MutableStateFlow<ImportWizard?>(null)
+    val wizard = mutableWizard.asStateFlow()
+    private var importJob: Job? = null
+    private val mutableSources = MutableStateFlow(SourceReport())
+    val sources = mutableSources.asStateFlow()
+    private var leftAt: Long? = null
+    private val mutableLocked = MutableStateFlow(initial.preferences.appLock)
+    val locked = mutableLocked.asStateFlow()
+    fun unlock() { leftAt = null; mutableLocked.value = false }
+    /** Without a phone screen lock there is nothing to authenticate against, so the app stays usable. */
+    fun appVisible(now: Long, deviceSecure: Boolean) {
+        val p = mutableState.value.preferences
+        if (!deviceSecure || !p.appLock) mutableLocked.value = false
+        else if (shouldLock(true, leftAt, now, p.lockGraceMinutes)) mutableLocked.value = true
+        leftAt = null
+    }
+    fun appHidden(now: Long) { if (!mutableLocked.value) leftAt = now }
+
     fun setForeground(active: Boolean) {
         alerts.setForeground(active)
         foregroundJob?.cancel(); foregroundJob = null
@@ -110,7 +130,7 @@ class PortfolioViewModel(app: Application): AndroidViewModel(app) {
 
     fun refreshHistory() {
         if (storageLocked) return
-        requestedHistoryAssets = mutableState.value.assets
+        requestedHistoryAssets = mutableState.value.countedAssets
         if (historyJob?.isActive == true) return
         historyJob = viewModelScope.launch {
             mutableHistory.update { it.copy(loading = true) }
@@ -121,7 +141,7 @@ class PortfolioViewModel(app: Application): AndroidViewModel(app) {
                 do {
                     val requested = requestedHistoryAssets
                     val batch = repository.load(requested)
-                    val latest = mutableState.value.assets
+                    val latest = mutableState.value.countedAssets
                     val points = withContext(Dispatchers.Default) { valuePortfolioHistory(latest, batch.histories, System.currentTimeMillis()) }
                     mutableHistory.value = PortfolioHistory(points, loading = requestedHistoryAssets != requested, error = batch.error, unknownBalances = latest.count { !it.balanceKnown })
                 } while (requestedHistoryAssets != requested)
@@ -138,6 +158,7 @@ class PortfolioViewModel(app: Application): AndroidViewModel(app) {
             val assets = current.assets
             val watch = setOf(WatchCoin.ADA, WatchCoin.NIGHT, WatchCoin.ETH)
             mutableState.update { it.copy(priceBusy = true) }
+            refreshTwdRate()
             val batch = prices.prices(assets, watch)
             mutableState.update { s -> s.copy(snapshots = s.snapshots.mapValues { (_, snapshot) -> snapshot.copy(assets = snapshot.assets.map { a -> a.copy(quote = batch.quotes[a.id] ?: a.quote?.copy(state = QuoteState.STALE)) }) }, priceError = batch.error, updatedAt = System.currentTimeMillis(), spotMarkets = prices.cache,
                 watchQuotes = watch.mapNotNull { coin ->
@@ -152,32 +173,109 @@ class PortfolioViewModel(app: Application): AndroidViewModel(app) {
             CoroutineScope(currentCoroutineContext()).launch { alerts.check(alertSnapshot, batch.quotes) }
         } finally { mutableState.update { it.copy(priceBusy = false) }; quoteMutex.unlock() }
     }
+    private suspend fun refreshTwdRate() {
+        val current = mutableState.value; val now = System.currentTimeMillis()
+        if (current.preferences.currency != "TWD" || current.twdRate?.let { it.state == QuoteState.LIVE && now - it.at in 0..300_000 } == true) return
+        val fresh = try { twdRate(http) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+        mutableState.update { it.copy(twdRate = fresh ?: it.twdRate?.copy(state = QuoteState.STALE)) }
+    }
+    fun checkSources() {
+        if (mutableSources.value.running) return
+        mutableSources.update { it.copy(running = true) }
+        viewModelScope.launch {
+            try { val results = SourceCheck(Http()).run(mutableState.value.preferences); mutableSources.value = SourceReport(results, at = System.currentTimeMillis()) }
+            finally { mutableSources.update { it.copy(running = false) } }
+        }
+    }
     private suspend fun persist() { if (storageLocked) return; saveMutex.withLock { val snapshot = mutableState.value; withContext(Dispatchers.IO) { store.save(snapshot) } } }
     private fun action(block: suspend () -> Unit) {
         if (mutableState.value.busy) return
         mutableState.update { it.copy(busy = true, message = null) }
         viewModelScope.launch {
-            try { block() } catch (e: CancellationException) { throw e } catch (e: Exception) { mutableState.update { it.copy(message = e.message ?: "Operation failed") } }
+            try { block() } catch (e: TimeoutCancellationException) { reportMessage("Ledger confirmation timed out") } catch (e: CancellationException) { throw e } catch (e: Exception) { mutableState.update { it.copy(message = e.message ?: "Operation failed") } }
             finally { mutableState.update { it.copy(busy = false) } }
         }
     }
-    fun connectUsb() = action { disconnect(); transport = UsbLedger.open(getApplication()); mutableConnection.value = "USB · Ledger" }
+    fun connectUsb() = action { link("USB · Ledger") { UsbLedger.open(getApplication()) } }
     fun scanBle() = action { mutableDevices.value = BleLedger.scan(getApplication()); if (mutableDevices.value.isEmpty()) error("No Ledger Flex found. Enable Bluetooth on the device.") }
-    fun connectBle(address: String) = action { disconnect(); transport = BleLedger.open(getApplication(), address); mutableConnection.value = "BLE · Ledger Flex"; mutableDevices.value = emptyList() }
-    fun disconnect() { if (mutableTransfer.value.working) return; transport?.close(); transport = null; mutableConnection.value = null }
-    fun importAccount(chain: Chain, index: Int, name: String) = action {
-        check(!storageLocked) { "Encrypted storage is unavailable" }
-        val session = transport ?: error("Connect Ledger first")
-        val account = withContext(Dispatchers.Default) { PublicKeyReader.read(session, chain, index, name) }
-        check(mutableState.value.accounts.none { it.chain == account.chain && it.path == account.path && it.publicKey == account.publicKey }) { "Account already imported" }
-        mutableState.update { it.copy(accounts = it.accounts + account, snapshots = it.snapshots + (account.id to AccountSnapshot(listOf(nativePlaceholder(account)), at = 0, complete = false))) }; persist()
+    fun connectBle(address: String) = action { link("BLE · Ledger Flex") { BleLedger.open(getApplication(), address) }; mutableDevices.value = emptyList() }
+    private suspend fun link(label: String, open: suspend () -> LedgerTransport) {
+        disconnect(); transport = open(); reopen = open; mutableConnection.value = label; mutableWizard.update { it?.connected() }
     }
-    fun refresh() = action {
+    fun disconnect() { if (mutableTransfer.value.working) return; transport?.close(); transport = null; reopen = null; mutableConnection.value = null }
+    fun openWizard() { if (mutableState.value.busy) return; mutableWizard.value = ImportWizard().let { if (mutableConnection.value != null) it.connected() else it } }
+    fun closeWizard() {
+        val left = mutableWizard.value ?: return; mutableWizard.value = null
+        val job = importJob; job?.cancel()
+        // Accounts imported before leaving early still need their first balance.
+        if (left.step == WizardStep.DEVICE && left.imported.isNotEmpty()) viewModelScope.launch { job?.join(); action { refreshHoldings(mutableState.value.accounts.filter { it.id in left.imported }) } }
+    }
+    fun toggleWizardChain(chain: Chain) { mutableWizard.update { it?.toggle(chain) } }
+    fun startWizard(index: Int) { mutableWizard.update { it?.start(index) } }
+    fun skipWizardChain() { mutableWizard.update { it?.skipped() }; finishWizard() }
+    fun readWizardChain() {
+        val form = mutableWizard.value ?: return; val chain = form.chain ?: return
+        if (form.working || form.step != WizardStep.DEVICE || mutableState.value.busy) return
+        mutableWizard.value = form.reading(); mutableState.update { it.copy(busy = true) }
+        importJob = viewModelScope.launch {
+            try {
+                check(!storageLocked) { "Encrypted storage is unavailable" }
+                val session = freshSession()
+                val account = withContext(Dispatchers.Default) { PublicKeyReader.read(session, chain, form.accountIndex, "") }
+                addAccount(account)
+                mutableWizard.update { it?.succeeded(account.id) }
+            } catch (e: TimeoutCancellationException) { mutableWizard.update { it?.failed("Ledger confirmation timed out") }
+            } catch (e: CancellationException) { throw e
+            } catch (e: Exception) { mutableWizard.update { it?.failed(e.message ?: "Import failed") }
+            } finally { mutableState.update { it.copy(busy = false) } }
+            finishWizard()
+        }
+    }
+    private suspend fun freshSession(): LedgerTransport {
+        val open = reopen ?: error("Connect Ledger first")
+        transport?.close(); transport = null
+        val session = try { open() } catch (e: Exception) {
+            if (e is CancellationException && e !is TimeoutCancellationException) throw e
+            delay(1_500); open()
+        }
+        transport = session
+        return session
+    }
+    private suspend fun addAccount(account: Account) {
+        check(mutableState.value.accounts.none { !it.watchOnly && it.chain == account.chain && it.path == account.path && it.publicKey == account.publicKey }) { "Account already imported" }
+        // Importing the real account supersedes a watched copy, otherwise its balance would be counted twice.
+        val replaced = mutableState.value.accounts.filter { it.watchOnly && it.chain == account.chain && it.address == account.address }.map { it.id }.toSet()
+        mutableState.update { it.copy(accounts = it.accounts.filter { a -> a.id !in replaced } + account, snapshots = it.snapshots - replaced + (account.id to AccountSnapshot(listOf(nativePlaceholder(account)), at = 0, complete = false))) }
+        persist()
+    }
+    /** Fetch balances for what was just imported instead of asking the user to press refresh. */
+    private fun finishWizard() {
+        val done = mutableWizard.value?.takeIf { it.step == WizardStep.DONE } ?: return
+        if (done.imported.isNotEmpty()) action { refreshHoldings(mutableState.value.accounts.filter { it.id in done.imported }) }
+    }
+    fun watchAddress(chain: Chain, address: String, name: String, onAdded: () -> Unit) = action {
+        check(!storageLocked) { "Encrypted storage is unavailable" }
+        val valid = try { engine.run("validate", JSONObject().put("chain", chain.name).put("address", address.trim())) }
+            catch (e: CancellationException) { throw e }
+            catch (e: Exception) { error(if (e.message?.contains("Offline transaction engine") == true) e.message!! else "Invalid watch address") }
+        val checked = JSONObject(valid).getString("address").let { if (chain == Chain.ETH) it.lowercase() else it }
+        val known = withContext(Dispatchers.Default) { mutableState.value.accounts.filter { it.chain == chain }.any { a -> a.address == checked || a.canRotateReceivingAddress && (0..a.receiveIndex).any { i -> a.receivingAddress(i).address == checked } } }
+        check(!known) { "Account already imported" }
+        val account = Account(java.util.UUID.randomUUID().toString(), name.trim().take(60).ifBlank { chain.title }, chain, "", "", checked, watchOnly = true)
+        mutableState.update { it.copy(accounts = it.accounts + account, snapshots = it.snapshots + (account.id to AccountSnapshot(listOf(nativePlaceholder(account)), at = 0, complete = false))) }
+        persist(); onAdded(); refreshHoldings(listOf(account))
+    }
+    fun renameAccount(id: String, name: String) {
+        if (name.isBlank()) return
+        mutableState.update { it.copy(accounts = it.accounts.map { a -> if (a.id == id) a.copy(name = name.trim().take(60)) else a }) }; saveAsync()
+    }
+    fun refresh() = action { refreshHoldings(mutableState.value.accounts) }
+    private suspend fun refreshHoldings(targets: List<Account>) {
         mutableState.update { s -> s.copy(snapshots = s.snapshots + s.accounts.filter { s.snapshots[it.id]?.assets.isNullOrEmpty() }.associate {
             it.id to (s.snapshots[it.id] ?: AccountSnapshot(emptyList(), at = 0)).copy(assets = listOf(nativePlaceholder(it)), complete = false)
         }) }
         val before = mutableState.value
-        if (before.accounts.isEmpty()) return@action
+        if (targets.isEmpty()) return
         coroutineScope {
             // Prices start immediately; a slow address scan never holds them back.
             val firstPrices = async {
@@ -185,7 +283,7 @@ class PortfolioViewModel(app: Application): AndroidViewModel(app) {
                     mutableState.update { s -> s.copy(snapshots = s.snapshots.mapValues { (_, snapshot) -> snapshot.copy(assets = snapshot.assets.map { a -> a.copy(quote = batch.quotes[a.id] ?: a.quote?.copy(state = QuoteState.STALE)) }) }, priceError = batch.error) }
                 }
             }
-            refreshByChain(before.accounts) { account ->
+            refreshByChain(targets) { account ->
                 val old = mutableState.value.snapshots[account.id]
                 val attemptedAt = System.currentTimeMillis()
                 val snapshot = refreshHoldingsSnapshot(account, old, attemptedAt) { withContext(Dispatchers.Default) { balances.fetch(it, before.preferences) } }
@@ -218,7 +316,11 @@ class PortfolioViewModel(app: Application): AndroidViewModel(app) {
         mutableState.update { it.copy(spotMarkets = prices.cache, updatedAt = System.currentTimeMillis()) }
         persist()
     }
-    fun updatePreferences(p: Preferences) { mutableState.update { it.copy(preferences = p) }; alerts.setPresentation(p.language, p.privacy); saveAsync() }
+    fun updatePreferences(p: Preferences) {
+        val currencyChanged = p.currency != mutableState.value.preferences.currency
+        mutableState.update { it.copy(preferences = p) }; alerts.setPresentation(p.language, p.privacy); saveAsync()
+        if (currencyChanged) openMarket()
+    }
     fun updatePriceAlerts(settings: PriceAlertSettings) { viewModelScope.launch { try { alerts.updateSettings(settings) } catch (e: Exception) { alerts.reportFailure(e.message ?: "Price alert check failed") } } }
     fun testPriceNotification() { if (!alerts.testNotification(mutableState.value)) reportMessage(io.ledgerlens.app.ui.Strings(mutableState.value.preferences.language)["alertBlocked"]) }
     fun toggleHidden(id: String) { mutableState.update { s -> s.copy(snapshots = s.snapshots.mapValues { (_, snapshot) -> snapshot.copy(assets = snapshot.assets.map { if (it.id == id) it.copy(hidden = !it.hidden) else it }) }) }; saveAsync() }
@@ -232,7 +334,7 @@ class PortfolioViewModel(app: Application): AndroidViewModel(app) {
     fun openTransfer(assetId: String) {
         if (mutableTransfer.value.working || mutableState.value.busy) return
         val asset = mutableState.value.assets.find { it.id == assetId } ?: return
-        if (canTransfer(asset)) mutableTransfer.value = TransferUi(assetId = assetId)
+        if (canTransfer(asset) && mutableState.value.accounts.any { it.id == asset.accountId && !it.watchOnly }) mutableTransfer.value = TransferUi(assetId = assetId)
     }
     fun editTransfer(recipient: String, amount: String, maximum: Boolean) {
         if (!mutableTransfer.value.working) mutableTransfer.update { it.copy(recipient = recipient.take(300), amount = amount.take(90), maximum = maximum, draft = null, error = null, stage = null) }
@@ -281,7 +383,8 @@ class PortfolioViewModel(app: Application): AndroidViewModel(app) {
             try {
                 check(System.currentTimeMillis() < draft.expiresAt) { "Transaction estimate expired; prepare again" }
                 check(mutableState.value.transfers.none { it.accountId == draft.accountId && it.status in setOf(TransferStatus.SUBMITTING, TransferStatus.PENDING, TransferStatus.UNKNOWN) }) { "An unresolved transaction already exists" }
-                val session = transport ?: error("Connect Ledger and open the matching coin app before signing")
+                // Opening the coin app drops the earlier session. Reconnect before, never during, signing.
+                val session = freshSession()
                 val signed = JSONObject(engine.run("sign", JSONObject(draft.preparedJson), session, LedgerPermit.reviewedTransaction(draft.chain)))
                 check(System.currentTimeMillis() < draft.expiresAt) { "Transaction estimate expired during signing. Nothing was broadcast; prepare again." }
                 val id = signed.getString("txid"); require(id.matches(Regex(if (draft.chain == Chain.ETH) "0x[0-9a-fA-F]{64}" else "[0-9a-fA-F]{64}")))
@@ -296,6 +399,7 @@ class PortfolioViewModel(app: Application): AndroidViewModel(app) {
                     mutableState.update { it.copy(transfers = it.transfers.map { r -> if (r.txid == id) r.copy(status = TransferStatus.UNKNOWN, error = e.message) else r }) }
                 }
                 persist(); mutableTransfer.update { it.copy(stage = "submitted", draft = null) }
+            } catch (e: TimeoutCancellationException) { mutableTransfer.update { it.copy(error = "Ledger confirmation timed out", stage = null, draft = null) }
             } catch (e: CancellationException) { throw e } catch (e: Exception) { mutableTransfer.update { it.copy(error = e.message ?: "Signing failed", stage = null, draft = null) } }
             finally { mutableTransfer.update { it.copy(working = false) }; mutableState.update { it.copy(busy = false) } }
         }
@@ -321,7 +425,8 @@ class PortfolioViewModel(app: Application): AndroidViewModel(app) {
     }
     fun verifyAddress(accountId: String, receiveIndex: Int = 0) = action {
         val a = mutableState.value.accounts.find { it.id == accountId } ?: error("Account unavailable")
-        val session = transport ?: error("Connect Ledger first")
+        check(!a.watchOnly) { "Unsupported asset" }
+        val session = freshSession()
         require(receiveIndex in 0..a.receiveIndex)
         val receiving = withContext(Dispatchers.Default) { a.receivingAddress(receiveIndex) }
         engine.run("verifyAddress", accountJson(a).put("address", receiving.address).put("receiveIndex", receiveIndex), session, LedgerPermit.address(a.chain))

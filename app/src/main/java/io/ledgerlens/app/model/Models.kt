@@ -10,7 +10,7 @@ enum class Chain(val symbol: String, val title: String, val coinType: Int, val d
         else -> "44'/$coinType'/$index'/0/0"
     }
 }
-data class Account(val id: String, val name: String, val chain: Chain, val path: String, val publicKey: String, val address: String, val importedAt: Long = System.currentTimeMillis(), val receiveIndex: Int = 0)
+data class Account(val id: String, val name: String, val chain: Chain, val path: String, val publicKey: String, val address: String, val importedAt: Long = System.currentTimeMillis(), val receiveIndex: Int = 0, val watchOnly: Boolean = false)
 enum class QuoteState { LIVE, MISSING, STALE }
 data class Quote(val price: BigDecimal, val state: QuoteState, val at: Long)
 data class SpotMarket(val tradable: Boolean, val checkedAt: Long)
@@ -21,25 +21,30 @@ data class Asset(
 ) {
     val value: BigDecimal get() = quantity.multiply(quote?.price ?: BigDecimal.ZERO)
 }
-data class Preferences(val language: String = "zh-TW", val theme: String = "system", val hideZeroBalance: Boolean = false, val hideZeroValue: Boolean = false, val revealHidden: Boolean = false, val privacy: Boolean = false, val scanGap: Int = 20, val scanMax: Int = 200, val blockfrostKey: String = "", val alchemyKey: String = "", val tronGridKey: String = "")
+data class Preferences(val language: String = "zh-TW", val theme: String = "system", val hideZeroBalance: Boolean = false, val hideZeroValue: Boolean = false, val revealHidden: Boolean = false, val privacy: Boolean = false, val scanGap: Int = 20, val scanMax: Int = 200, val blockfrostKey: String = "", val alchemyKey: String = "", val tronGridKey: String = "",
+    val currency: String = "USDT", val countWatched: Boolean = false, val appLock: Boolean = true, val lockGraceMinutes: Int = 5)
 data class AccountSnapshot(val assets: List<Asset>, val error: String? = null, val at: Long = System.currentTimeMillis(), val scanLimited: Boolean = false, val warning: String? = null, val complete: Boolean = true, val lastAttemptAt: Long = 0, val highestUsedReceiveIndex: Int = -1)
 data class PortfolioState(val accounts: List<Account> = emptyList(), val snapshots: Map<String, AccountSnapshot> = emptyMap(), val preferences: Preferences = Preferences(), val busy: Boolean = false, val message: String? = null, val priceError: String? = null, val updatedAt: Long? = null, val spotMarkets: Map<String, SpotMarket> = emptyMap(), val priceBusy: Boolean = false, val transfers: List<TransferRecord> = emptyList(),
     val watchlist: Set<WatchCoin> = emptySet(), val watchQuotes: Map<WatchCoin, Quote> = emptyMap(),
-    val watchPriceError: String? = null
+    val watchPriceError: String? = null, val twdRate: Quote? = null
 ) {
     val assets get() = accounts.flatMap { snapshots[it.id]?.assets.orEmpty() }
-    val total get() = assets.fold(BigDecimal.ZERO) { sum, a -> sum + a.value }
+    /** Watched addresses may belong to someone else, so they only count toward totals when the user opts in. */
+    val countedAccounts get() = accounts.filter { preferences.countWatched || !it.watchOnly }
+    val countedAssets get() = countedAccounts.flatMap { snapshots[it.id]?.assets.orEmpty() }
+    val total get() = countedAssets.fold(BigDecimal.ZERO) { sum, a -> sum + a.value }
     val visible get() = assets.filter { isVisible(it, preferences) }
     val hasKnownHoldings get() = assets.any { it.balanceKnown }
-    val hasKnownValuation get() = assets.any { it.balanceKnown && it.quote != null }
-    val valuationComplete get() = accounts.all { snapshots[it.id]?.let { s -> s.complete && s.error == null && !s.scanLimited && s.warning == null } == true } && assets.all { it.balanceKnown && it.quote != null && it.quote.state != QuoteState.STALE }
+    val hasKnownValuation get() = countedAssets.any { it.balanceKnown && it.quote != null }
+    val valuationComplete get() = countedAccounts.all { snapshots[it.id]?.let { s -> s.complete && s.error == null && !s.scanLimited && s.warning == null } == true } && countedAssets.all { it.balanceKnown && it.quote != null && it.quote.state != QuoteState.STALE }
 }
 fun isVisible(a: Asset, p: Preferences): Boolean = (p.revealHidden || !a.hidden) && (!p.hideZeroBalance || !a.balanceKnown || a.quantity.signum() != 0) && (!p.hideZeroValue || !a.balanceKnown || a.quote == null || a.quote.state == QuoteState.STALE || a.value.signum() != 0)
 fun nativePlaceholder(a: Account) = Asset("${a.id}:native", a.id, a.chain, a.chain.symbol, a.chain.title, BigDecimal.ZERO, decimals = a.chain.decimals, balanceKnown = false)
 
 /** Only a complete discovery may turn absent assets into zero balances. */
 fun mergeSnapshot(fresh: AccountSnapshot, old: AccountSnapshot?): AccountSnapshot {
-    val current = fresh.assets.map { a ->
+    // A zero token is only worth a row when it replaces a holding that was there before.
+    val current = fresh.assets.filter { a -> a.contract == null || a.quantity.signum() != 0 || old?.assets?.any { it.id == a.id } == true }.map { a ->
         val previous = old?.assets?.find { it.id == a.id }
         a.copy(hidden = previous?.hidden ?: false, quote = previous?.quote?.copy(state = QuoteState.STALE))
     }

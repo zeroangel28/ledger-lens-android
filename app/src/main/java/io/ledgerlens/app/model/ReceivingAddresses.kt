@@ -4,11 +4,11 @@ import io.ledgerlens.app.crypto.AddressCodec
 
 // Leave room for the largest configured gap before the hard discovery limit.
 const val MAX_RECEIVE_INDEX = 899
-val Account.canRotateReceivingAddress get() = chain == Chain.BTC || chain == Chain.ADA
+val Account.canRotateReceivingAddress get() = !watchOnly && (chain == Chain.BTC || chain == Chain.ADA)
 data class ReceivingAddress(val index: Int, val address: String, val path: String)
 fun Account.receivingAddress(index: Int = receiveIndex): ReceivingAddress {
     require(index in 0..MAX_RECEIVE_INDEX)
-    val value = when (chain) {
+    val value = if (watchOnly) { require(index == 0); address } else when (chain) {
         Chain.BTC -> AddressCodec.btc(publicKey, 0, index)
         Chain.ADA -> AddressCodec.cardano(publicKey, 0, index)
         else -> { require(index == 0); address }

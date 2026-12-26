@@ -3,6 +3,11 @@ package io.ledgerlens.app
 import android.Manifest
 import android.os.Build
 import android.os.Bundle
+import android.os.CancellationSignal
+import android.os.SystemClock
+import android.app.KeyguardManager
+import android.hardware.biometrics.BiometricManager
+import android.hardware.biometrics.BiometricPrompt
 import android.content.pm.PackageManager
 import android.content.Intent
 import android.provider.Settings
@@ -14,6 +19,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.ledgerlens.app.ui.*
 import com.journeyapps.barcodescanner.ScanContract
@@ -44,9 +50,29 @@ class MainActivity: ComponentActivity() {
         if (results.values.all { it }) model.scanBle()
         else model.reportMessage(Strings(model.state.value.preferences.language)["permission"])
     }
-    override fun onStart() { super.onStart(); model.setForeground(true) }
-    override fun onStop() { model.setForeground(false); super.onStop() }
-    override fun onResume() { super.onResume(); model.refreshBackgroundHealth() }
+    private val keyguard get() = getSystemService(KeyguardManager::class.java)
+    private var authenticating = false
+    private var promptOnResume = false
+    private val credential = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result -> authenticating = false; if (result.resultCode == RESULT_OK) model.unlock() }
+    /** Fingerprint or face, with the phone PIN as fallback. Nothing is stored; Android performs the check. */
+    private fun authenticate() {
+        if (authenticating || !model.locked.value) return
+        val s = Strings(model.state.value.preferences.language)
+        if (Build.VERSION.SDK_INT >= 30) {
+            authenticating = true
+            BiometricPrompt.Builder(this).setTitle(s["lockTitle"]).setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_WEAK or BiometricManager.Authenticators.DEVICE_CREDENTIAL).build()
+                .authenticate(CancellationSignal(), mainExecutor, object : BiometricPrompt.AuthenticationCallback() {
+                    override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult?) { authenticating = false; model.unlock() }
+                    override fun onAuthenticationError(code: Int, message: CharSequence?) { authenticating = false }
+                })
+        } else {
+            @Suppress("DEPRECATION") val intent = keyguard.createConfirmDeviceCredentialIntent(s["lockTitle"], null)
+            if (intent == null) model.unlock() else { authenticating = true; credential.launch(intent) }
+        }
+    }
+    override fun onStart() { super.onStart(); promptOnResume = !authenticating; model.appVisible(SystemClock.elapsedRealtime(), keyguard.isDeviceSecure); model.setForeground(true) }
+    override fun onStop() { if (!isChangingConfigurations) model.appHidden(SystemClock.elapsedRealtime()); model.setForeground(false); super.onStop() }
+    override fun onResume() { super.onResume(); model.refreshBackgroundHealth(); if (promptOnResume) { promptOnResume = false; authenticate() } }
     private fun openBackgroundSettings(batteryList: Boolean) {
         val intent = if (batteryList) Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
             else Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))
@@ -62,11 +88,19 @@ class MainActivity: ComponentActivity() {
             val priceAlerts by model.priceAlerts.collectAsStateWithLifecycle()
             val history by model.history.collectAsStateWithLifecycle()
             val backgroundHealth by model.backgroundHealth.collectAsStateWithLifecycle()
+            val locked by model.locked.collectAsStateWithLifecycle()
+            val wizard by model.wizard.collectAsStateWithLifecycle()
+            val sources by model.sources.collectAsStateWithLifecycle()
+            val saved = rememberSaveableStateHolder()
+            if (Build.VERSION.SDK_INT >= 33) LaunchedEffect(state.preferences.appLock) { setRecentsScreenshotEnabled(!state.preferences.appLock) }
             LensTheme(state.preferences.theme) {
+                if (locked) {
+                    LockScreen(Strings(state.preferences.language), ::authenticate)
+                } else saved.SaveableStateProvider("app") {
                 LensApp(state, devices, connection, model::refresh, model::connectUsb, {
                     val permissions = if (Build.VERSION.SDK_INT >= 31) arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT) else arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
                     if (permissions.all { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }) model.scanBle() else blePermissions.launch(permissions)
-                }, model::connectBle, model::disconnect, model::importAccount, model::updatePreferences, model::toggleHidden, model::removeAccount, model::dismissMessage, onPrices = model::refreshPrices,
+                }, model::connectBle, model::disconnect, model::updatePreferences, model::toggleHidden, model::removeAccount, model::dismissMessage, onPrices = model::refreshPrices,
                     transfer = transfer, onSend = model::openTransfer, onTransferEdit = model::editTransfer, onTransferClose = model::closeTransfer,
                     onTransferScan = { qrScanner.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setPrompt(Strings(state.preferences.language)["scanQr"]).setBeepEnabled(false).setOrientationLocked(false)) },
                     onPrepare = model::prepareTransfer, onConfirm = model::confirmTransfer, onVerify = model::verifyAddress, onStatus = model::refreshTransfers, onGenerateReceive = model::generateReceiveAddress,
@@ -75,7 +109,9 @@ class MainActivity: ComponentActivity() {
                     history = history, onHistory = model::refreshHistory, backgroundHealth = backgroundHealth,
                     onBatterySettings = { openBackgroundSettings(false) }, onBatteryOptimizationSettings = { openBackgroundSettings(true) },
                     onBackgroundTest = { withNotifications(model::scheduleBackgroundTest) },
-                    onMarketOpened = model::openMarket)
+                    onMarketOpened = model::openMarket, wizard = wizard, sources = sources,
+                    features = FeatureActions(model::openWizard, model::closeWizard, model::toggleWizardChain, model::startWizard, model::readWizardChain, model::skipWizardChain, model::watchAddress, model::renameAccount, model::checkSources))
+                }
             }
         }
     }

@@ -61,9 +61,10 @@ class TransferUiTest {
     }
     @Test fun englishEntryHasPasteQrAndMaximumButNoAutomaticSigning() {
         val account = fixture(); val asset = nativePlaceholder(account)
-        compose.setContent { LensTheme("light") { SendScreen(TransferUi(asset.id), asset, account, Strings("en"), null, {}, {}, { _, _, _ -> }, {}, {}, {}) } }
+        compose.setContent { LensTheme("light") { SendScreen(TransferUi(asset.id, recipient = "typed"), asset, account, Strings("en"), null, {}, {}, { _, _, _ -> }, {}, {}, {}) } }
         compose.onNodeWithText("Paste address").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Scan QR").assertIsDisplayed()
+        compose.onNodeWithText("Continue").performScrollTo().performClick()
         compose.onNodeWithText("Maximum · reserve fees").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Estimate fees and review").performScrollTo().assertIsNotEnabled()
         capture("v020-send-light.png")
@@ -75,7 +76,9 @@ class TransferUiTest {
         compose.setContent { LensTheme("dark") { ReceiveScreen(a, Strings("zh-TW"), false, "USB", {}, {}, { verified = it }, onGenerate = { a = a.copy(receiveIndex = a.receiveIndex + 1) }) } }
         compose.onNodeWithText("產生新收款地址").performScrollTo().performClick()
         compose.onNodeWithText("收款地址 #2").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("m/84'/0'/0'/0/1").assertIsDisplayed()
+        compose.onNodeWithText("m/84'/0'/0'/0/1").assertDoesNotExist()
+        compose.onNodeWithText("進階資訊").performScrollTo().performClick()
+        compose.onNodeWithText("m/84'/0'/0'/0/1").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("bc1qnjg0jd8228aq7egyzacy8cys3knf9xvrerkf9g").performScrollTo().assertIsDisplayed()
         capture("v021-receive-btc-dark.png")
         compose.onNodeWithText("在 Ledger 核對地址").performScrollTo().performClick()
@@ -89,7 +92,7 @@ class TransferUiTest {
         compose.onNodeWithText("Generate new receiving address").performScrollTo().assertIsEnabled()
         compose.onNodeWithText(a.receivingAddress().address).performScrollTo().assertIsDisplayed()
         compose.onNodeWithContentDescription("Previous receiving address").performScrollTo().performClick()
-        compose.onNodeWithText("Receiving address #2").assertIsDisplayed()
+        compose.onNodeWithText("Receiving address #2").performScrollTo().assertIsDisplayed()
         capture("v021-receive-ada-large-light.png")
     }
     @Test fun historicalAddressSelectionSurvivesStateRestoration() {

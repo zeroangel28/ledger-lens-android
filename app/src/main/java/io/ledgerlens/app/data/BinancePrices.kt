@@ -13,6 +13,9 @@ internal const val ETH_PAXG_CONTRACT = "0x45804880de22913dafe09f4980848ece6ecbaf
 
 /** Symbols are mapped from native chain identity or verified contracts, never token names. */
 object PriceMapping {
+    /** Verified 6/8/18-decimal ERC-20 contracts that can be read on-chain when the token index is down. */
+    internal val ethFallback = listOf(Triple("0xdac17f958d2ee523a2206206994597c13d831ec7", "USDT", 6), Triple("0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48", "USDC", 6),
+        Triple("0x6b175474e89094c44da98b954eedeac495271d0f", "DAI", 18), Triple("0x2260fac5e5542a773aa44fbcfedf7c193bc2c599", "WBTC", 8), Triple("0x514910771af9ca656af840dff83e8264ecf986ca", "LINK", 18))
     private val contracts = mapOf(
         "ETH:$ETH_PAXG_CONTRACT" to "PAXG",
         "ETH:0xdac17f958d2ee523a2206206994597c13d831ec7" to "USDT",
@@ -28,6 +31,7 @@ object PriceMapping {
     )
     fun symbol(a: Asset): String? {
         val contract = a.contract ?: return a.chain.symbol
+        if (a.isStaking) return a.chain.symbol
         // Ethereum and Cardano identities are hex; TRON's Base58 identity is case-sensitive.
         val identity = if (a.chain == Chain.ETH || a.chain == Chain.ADA) contract.lowercase() else contract
         return contracts["${a.chain.name}:$identity"]

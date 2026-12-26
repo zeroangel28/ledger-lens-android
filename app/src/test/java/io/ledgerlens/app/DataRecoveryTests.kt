@@ -305,11 +305,12 @@ class DataRecoveryTests {
         val key = "aaaca5e7adc69a03ef1f5c017ed02879e8ca871df028461ed9bf19fb8fa15038b40c44dfd9be08591b62be7f9991c85f812d8196927f3c824d9fcb17d275089e"
         val stake = AddressCodec.stake(key)
         val address = AddressCodec.cardano(key, 0, 0)
-        val policy = "a".repeat(56)
+        val policy = "a".repeat(56); var rewardsDown = false
         val http = FakeHttp { url, _, _ ->
             when {
                 url.endsWith("account_addresses") -> JSONArray().put(JSONObject().put("stake_address", stake).put("addresses", JSONArray().put(address))).toString()
                 url.endsWith("address_info") -> JSONArray().put(JSONObject().put("address", address).put("balance", "2000000")).toString()
+                url.endsWith("account_info") -> if (rewardsDown) throw ApiException("api.koios.rest", 429) else "[]"
                 url.contains("address_assets") -> JSONArray().put(JSONObject().put("address", address).put("policy_id", policy).put("asset_name", "414243").put("decimals", 2).put("quantity", "1234")).toString()
                 else -> error("Unexpected endpoint: $url")
             }
@@ -319,5 +320,8 @@ class DataRecoveryTests {
         assertEquals(BigDecimal("2.000000"), result.assets[0].quantity)
         assertEquals(BigDecimal("12.34"), result.assets[1].quantity)
         assertTrue(result.complete)
+        rewardsDown = true
+        val partial = ChainBalances(http).fetch(a, Preferences(scanMax = 2))
+        assertEquals(BigDecimal("12.34"), partial.assets[1].quantity); assertFalse(partial.complete)
     }
 }

@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ledger Lens 介面審核稿</title>
+<style>
+:root{--bg:#f5f7fa;--page:#dfe6ed;--surface:#fff;--sub:#e8eef4;--ink:#111f2e;--mute:#42566d;--line:#cfd9e3;--pri:#006b52;--onpri:#fff;--tint:#d5f4e8;--ontint:#06362a;--err:#ba1a1a;--errbg:#fbe4e1;--warn:#7a4b00;--warnbg:#fbeccb;--up:#006b52;--down:#ba1a1a}
+[data-theme=dark]{--bg:#0b1420;--page:#060c14;--surface:#111f2e;--sub:#1a2b3e;--ink:#f3f6fa;--mute:#b7c5d6;--line:#2b4058;--pri:#4ed9b1;--onpri:#07251c;--tint:#173d34;--ontint:#d3f9ed;--err:#ffb4ab;--errbg:#48201d;--warn:#ffd489;--warnbg:#3f3015;--up:#4ed9b1;--down:#ffb4ab}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--ink);font:16px/1.55 Roboto,"Noto Sans TC","Microsoft JhengHei UI","PingFang TC",sans-serif}
+button,input,textarea{font:inherit;color:inherit}
+button{cursor:pointer;background:none;border:0;text-align:inherit}
+button:focus-visible,input:focus-visible,textarea:focus-visible,summary:focus-visible{outline:3px solid var(--pri);outline-offset:2px}
+h1,h2,h3,p{margin:0;text-wrap:pretty}
+svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.num{font-variant-numeric:tabular-nums}.mono{font-family:"Roboto Mono",Consolas,monospace;overflow-wrap:anywhere}
+.mute{color:var(--mute)}.small{font-size:13.5px}.b{font-weight:600}
+/* review shell */
+.bar{position:sticky;top:0;z-index:9;background:var(--surface);border-bottom:1px solid var(--line);display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center;padding:8px 16px}
+.bar b{margin-right:12px}
+.bar button{min-height:44px;padding:0 14px;border-radius:8px}
+.bar button[aria-current=true]{background:var(--tint);color:var(--ontint);font-weight:600}
+.bar .end{margin-left:auto;display:flex}
+main{max-width:1120px;margin:0 auto;padding:24px 16px 64px}
+.split{display:grid;grid-template-columns:392px minmax(0,1fr);gap:40px;align-items:start}
+.phone{height:800px;border-radius:32px;border:8px solid #1b2733;background:var(--bg);overflow:hidden;display:flex;flex-direction:column;position:sticky;top:76px;max-height:calc(100vh - 96px);min-height:560px}
+.jump{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 28px}
+.chip{min-height:44px;padding:0 14px;border:1px solid var(--line);border-radius:22px;background:var(--surface);white-space:nowrap}
+.chip[aria-pressed=true]{background:var(--tint);color:var(--ontint);border-color:var(--pri);font-weight:600}
+.notes h2{font-size:22px;line-height:1.35}.notes ul{padding-left:20px;margin:10px 0 20px}.notes li{margin:6px 0}
+textarea{width:100%;min-height:80px;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--surface);resize:vertical}
+.verdict{border-top:1px solid var(--line);padding-top:20px;margin-top:20px}
+@media(max-width:860px){.split{grid-template-columns:minmax(0,1fr);gap:24px}.phone{position:static;width:100%;max-width:392px;margin:0 auto;height:760px;max-height:none}main{padding:16px 12px 48px}}
+/* phone */
+.top{display:flex;align-items:center;min-height:60px;padding:4px 8px 4px 20px;gap:4px}
+.top h2{font-size:20px;flex:1}.top.back{padding-left:4px}
+.ib{width:48px;height:48px;display:grid;place-items:center;border-radius:24px}
+.scr,.scroll{scrollbar-width:none}
+.scr{flex:1;overflow:auto;padding:4px 20px 24px}
+.nav{display:grid;grid-template-columns:repeat(4,1fr);border-top:1px solid var(--line);background:var(--surface);padding:4px 0 8px}
+.nav button{min-height:52px;display:grid;justify-items:center;align-content:center;gap:2px;font-size:12.5px;color:var(--mute)}
+.nav button[aria-current=true]{color:var(--pri);font-weight:600}
+.total{font-size:36px;font-weight:600;line-height:1.2;letter-spacing:-.01em}
+.acts{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:18px 0}
+.btn{min-height:52px;border-radius:12px;padding:0 18px;display:flex;align-items:center;justify-content:center;gap:8px;font-weight:600;width:100%;border:1px solid var(--line);background:var(--surface)}
+.btn.p{background:var(--pri);color:var(--onpri);border-color:var(--pri)}.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn.t{border-color:transparent;background:none;color:var(--pri)}
+.row{display:flex;align-items:center;gap:12px;width:100%;min-height:64px;padding:10px 0;border-bottom:1px solid var(--line)}
+.row .g{flex:1;min-width:0}.row .r{text-align:right}.row:last-child{border-bottom:0}
+.coin{width:40px;height:40px;border-radius:20px;display:grid;place-items:center;font-size:12px;font-weight:700;color:#fff;flex:none}
+.note{display:flex;gap:10px;padding:12px 14px;border-radius:12px;background:var(--sub);margin:12px 0;font-size:14.5px;width:100%}
+.note.w{background:var(--warnbg);color:var(--warn)}.note.e{background:var(--errbg);color:var(--err)}
+.sec{font-size:14px;font-weight:600;color:var(--mute);margin:22px 0 4px}
+.scroll{display:flex;gap:8px;overflow:auto;padding:4px 2px 8px;margin:0 -2px}
+.field{display:block;margin:16px 0}.field span{display:block;font-size:14px;font-weight:600;margin-bottom:6px}
+.field input{width:100%;min-height:54px;padding:0 14px;border-radius:12px;border:1px solid var(--line);background:var(--surface)}
+.kv{display:flex;justify-content:space-between;gap:16px;padding:12px 0;border-bottom:1px solid var(--line)}.kv>:last-child{text-align:right;min-width:0}
+.prog{display:flex;gap:6px;margin:0 0 18px}.prog i{height:4px;flex:1;border-radius:2px;background:var(--line)}.prog i.on{background:var(--pri)}
+.tag{display:inline-block;font-size:12px;font-weight:600;padding:1px 7px;border-radius:5px;background:var(--sub);color:var(--mute)}.tag.n{background:var(--tint);color:var(--ontint)}
+.sw{width:50px;height:30px;border-radius:15px;background:var(--line);position:relative;flex:none}.sw:after{content:"";position:absolute;width:24px;height:24px;border-radius:12px;top:3px;left:3px;background:#fff;transition:left .15s}[aria-checked=true] .sw{background:var(--pri)}[aria-checked=true] .sw:after{left:23px}
+.qr{width:200px;height:200px;margin:16px auto;background:#fff;color:#42566d;border:2px dashed #6a7f96;display:grid;place-items:center;text-align:center;border-radius:12px}
+.device{border:2px solid var(--ink);border-radius:14px;padding:20px;margin:18px auto;max-width:250px;text-align:center;background:var(--surface)}
+.mid{text-align:center}
+/* documents */
+.doc{max-width:900px}.doc h1{font-size:28px;line-height:1.3;margin-bottom:8px}.doc h2{font-size:20px;margin:36px 0 8px}
+.feat{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 24px;padding:18px 0;border-bottom:1px solid var(--line)}
+.feat h3{font-size:17px}.feat .pick{display:flex;gap:6px;align-items:start}
+@media(max-width:700px){.feat{grid-template-columns:minmax(0,1fr)}}
+.tw{overflow:auto;border:1px solid var(--line);border-radius:10px;background:var(--surface);margin:12px 0}
+table{border-collapse:collapse;width:100%;min-width:720px;font-size:14.5px}th,td{padding:11px 14px;text-align:left;vertical-align:top;border-bottom:1px solid var(--line)}tr:last-child>*{border-bottom:0}thead th{background:var(--sub)}
+.steps{padding-left:22px}.steps li{margin:8px 0}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header class="bar"><b>Ledger Lens 審核稿</b>
+<button data-page="ui">介面</button><button data-page="feat">新功能</button><button data-page="proto">協議整理</button><button data-page="sum">匯出意見</button>
+<span class="end"><button data-act="theme">切換深淺色</button></span></header>
+<main id="app"></main>
+<script id="model">
+const P={wallet:'M3 7h16a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h12M16 13.5h.01',list:'M4 6h16M4 12h16M4 18h10',key:'M9 15a5 5 0 1 1 4-4l8 8v2h-4v-3h-3v-3l-1-1',gear:'M4 7h10M18 7h2M4 17h2M10 17h10M16 5v4M8 15v4',up:'M12 19V5M6 11l6-6 6 6',down:'M12 5v14M6 13l6 6 6-6',back:'M15 5l-7 7 7 7',eye:'M2 12s4-6 10-6 10 6 10 6-4 6-10 6S2 12 2 12M12 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5',next:'M9 5l7 7-7 7',warn:'M12 4l9 16H3zM12 10v4M12 17h.01',ok:'M5 12.5l4.5 4.5L19 7.5',plus:'M12 5v14M5 12h14',usb:'M12 21V4M9 7l3-3 3 3M12 16l-5-3v-3M12 13l5-2V8',bt:'M7 7l10 10-5 4V3l5 4L7 17',refresh:'M20 11a8 8 0 1 0-2 6M20 5v6h-6',clock:'M12 7v5l3 2M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18',search:'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14M16 16l4 4'};
+const ic=n=>`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${P[n]}"/></svg>`;
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const CH={BTC:{n:'Bitcoin',c:'#a95300',s:'BTC'},ETH:{n:'Ethereum',c:'#4a5a8c',s:'ETH'},TRON:{n:'TRON',c:'#b3202a',s:'TRX'},ADA:{n:'Cardano',c:'#1f5fae',s:'ADA'}};
+const A=[
+{id:'btc',s:'BTC',ch:'BTC',q:'0.125',p:49154,a:'bc1q-示範地址-請勿轉帳-0001'},
+{id:'eth',s:'ETH',ch:'ETH',q:'1.84',p:1570,a:'0x-示範地址-請勿轉帳-0002'},
+{id:'usdt-t',s:'USDT',ch:'TRON',q:'1250',p:1,a:'T-示範地址-請勿轉帳-0003'},
+{id:'usdt-e',s:'USDT',ch:'ETH',q:'640',p:1,a:'0x-示範地址-請勿轉帳-0002'},
+{id:'ada',s:'ADA',ch:'ADA',q:'2400',p:.1274,a:'addr1-示範地址-請勿轉帳-0004'},
+{id:'trx',s:'TRX',ch:'TRON',q:'850',p:.2864,a:'T-示範地址-請勿轉帳-0003'},
+{id:'night',s:'NIGHT',ch:'ADA',q:'5200',p:.0371,a:'addr1-示範地址-請勿轉帳-0004'}];
+const TX=[
+{id:0,t:'傳送',s:'USDT',ch:'TRON',q:'−200',st:'等待確認',d:'今天 14:20',to:'交易所（通訊錄）',own:1},
+{id:1,t:'接收',s:'BTC',ch:'BTC',q:'+0.025',st:'已確認',d:'昨天 09:12',to:'外部地址'},
+{id:2,t:'傳送',s:'ADA',ch:'ADA',q:'−300',st:'已確認',d:'12-20 21:05',to:'備用帳戶',own:1},
+{id:3,t:'接收',s:'ETH',ch:'ETH',q:'+0.5',st:'已確認',d:'12-18 10:44',to:'外部地址'}];
+const CONTACT={n:'交易所',a:'TDemoEx1111111111111111111119xKQ'},FAKE='TDemoEx7777777777777777777779xKQ';
+const S={page:'ui',v:'home',hist:[],priv:false,filter:'ALL',asset:'btc',tx:0,to:'',amt:'',fee:1,ack:false,step:1,via:'usb',pick:['BTC','ETH'],idx:0,done:{},err:'',ri:1,set:'',sw:{lock:true,alert:true,bg:true,zero:false},err2:''};
+let saved={v:{},n:{},f:{}};try{saved=Object.assign(saved,JSON.parse(localStorage.getItem('ll-review')||'{}'))}catch(e){}
+const save=()=>{try{localStorage.setItem('ll-review',JSON.stringify(saved))}catch(e){}};
+const fmt=n=>n.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+const val=a=>Number(a.q)*a.p,total=()=>A.reduce((x,a)=>x+val(a),0),hid=x=>S.priv?'••••':x;
+const coin=(s,ch)=>`<span class="coin" style="background:${CH[ch].c}">${s.slice(0,4)}</span>`;
+const head=(t,back)=>`<div class="top ${back?'back':''}">${back?`<button class="ib" data-act="back" aria-label="返回">${ic('back')}</button>`:''}<h2>${t}</h2>`;
+const nav=k=>`<nav class="nav" aria-label="主選單">${[['home','資產','wallet'],['activity','活動','list'],['accounts','帳戶','key'],['settings','設定','gear']].map(([v,t,i])=>`<button data-tab="${v}" aria-current="${k===v}">${ic(i)}${t}</button>`).join('')}</nav>`;
+const note=(t,c='',i='warn')=>`<div class="note ${c}" role="status">${ic(i)}<div>${t}</div></div>`;
+const chips=()=>`<div class="scroll">${[['ALL','全部'],...Object.keys(CH).map(c=>[c,CH[c].n])].map(([k,t])=>`<button class="chip" data-filter="${k}" aria-pressed="${S.filter===k}">${t}</button>`).join('')}</div>`;
+const arow=(a,to)=>`<button class="row" data-asset="${a.id}" data-to="${to}">${coin(a.s,a.ch)}<span class="g"><span class="b">${a.s}</span><br><span class="small mute">${CH[a.ch].n}</span></span><span class="r num"><span class="b">${hid(fmt(val(a)))}</span><br><span class="small mute">${hid(a.q)} ${a.s}</span></span></button>`;
+const cur=()=>A.find(a=>a.id===S.asset);
+const similar=()=>S.to!==CONTACT.a&&S.to.length>12&&S.to.slice(0,5)===CONTACT.a.slice(0,5)&&S.to.slice(-4)===CONTACT.a.slice(-4);
+const FEES=[['慢','可能等較久','0.7×'],['一般','建議','1×'],['快','優先處理','1.5×']];
+const ERR={reject:['你在 Ledger 上按了拒絕','沒有匯入任何資料。準備好後再試一次即可。'],wrong:['Ledger 開錯 App 了','請在 Ledger 上打開正在匯入的那條鏈的 App，再按重試。'],lock:['Ledger 已鎖定','請在裝置上輸入 PIN 解鎖，再按重試。'],none:['找不到 Ledger','確認傳輸線可傳資料，而且 Ledger 已解鎖。也可以改用藍牙。']};
+const V={
+home:()=>`${head('Ledger Lens')}<button class="ib" data-act="priv" aria-label="${S.priv?'顯示金額':'隱藏金額'}">${ic('eye')}</button><button class="ib" data-act="toast" data-m="價格與餘額會一起更新" aria-label="更新全部">${ic('refresh')}</button></div>
+<div class="scr"><button data-go="history" style="width:100%;padding:0"><span class="small mute">總估值 · USDT</span><div class="total num">${hid(fmt(total()))}</div><span class="small mute">餘額 14:20 · 價格 30 秒前　查看走勢 ›</span></button>
+<div class="acts"><button class="btn p" data-go="pickSend">${ic('up')}傳送</button><button class="btn" data-go="pickRecv">${ic('down')}接收</button></div>
+<button class="note w" data-set="data">${ic('warn')}<span><b>Ethereum 代幣未能更新</b><br>餘額可能不完整，點這裡處理</span></button>
+${chips()}<div>${A.filter(a=>S.filter==='ALL'||a.ch===S.filter).sort((x,y)=>val(y)-val(x)).map(a=>arow(a,'asset')).join('')}</div>
+<div class="sec">參考匯率</div><div class="kv num"><span>1 ADA</span><span>3.4340 NIGHT</span></div><div class="kv num"><span>1 ADA</span><span>0.00008115 ETH</span></div></div>${nav('home')}`,
+asset:()=>{const a=cur();return `${head(a.s+' · '+CH[a.ch].n,1)}</div><div class="scr"><div class="total num">${hid(a.q)} ${a.s}</div><p class="mute num">≈ ${hid(fmt(val(a)))} USDT</p>
+<div class="acts"><button class="btn p" data-go="to">${ic('up')}傳送</button><button class="btn" data-go="receive">${ic('down')}接收</button></div>
+<div class="kv"><span class="mute">單價</span><span class="num">${a.p} USDT</span></div><div class="kv"><span class="mute">網路</span><span>${CH[a.ch].n} 主網</span></div><div class="kv"><span class="mute">帳戶</span><span>${CH[a.ch].n} 1</span></div><div class="kv"><span class="mute">手續費用</span><span>${CH[a.ch].s} 支付</span></div>
+<div class="sec">這個資產的紀錄</div>${TX.filter(t=>t.s===a.s&&t.ch===a.ch).map(txrow).join('')||'<p class="mute">還沒有紀錄</p>'}<button class="btn t" data-act="toast" data-m="已隱藏，可在設定中恢復">隱藏這個資產</button></div>`},
+history:()=>`${head('估值走勢',1)}</div><div class="scr"><span class="small mute">目前持倉換算過去價格 · USDT</span><div class="total num">${hid(fmt(total()))}</div>
+${S.priv?'<p class="mute" style="padding:60px 0">隱私模式已隱藏走勢</p>':`<svg viewBox="0 0 330 160" style="width:100%;height:180px;color:var(--pri)" role="img" aria-label="示範走勢線"><path d="M0 118 30 104 60 112 90 84 120 92 150 70 180 88 210 62 240 54 270 72 300 44 330 48"/></svg>`}
+<div class="scroll"><button class="chip" aria-pressed="false">1 週</button><button class="chip" aria-pressed="true">1 個月</button><button class="chip" aria-pressed="false">3 個月</button><button class="chip" aria-pressed="false">半年</button></div>${note('這是用現在的數量回推，不是你的實際損益。','','clock')}</div>`,
+pickSend:()=>`${head('要傳送哪個資產？',1)}</div><div class="scr">${A.map(a=>arow(a,'to')).join('')}</div>`,
+pickRecv:()=>`${head('要接收哪個資產？',1)}</div><div class="scr"><p class="mute">USDT 請選對網路，兩條鏈的地址不通用。</p>${A.map(a=>arow(a,'receive')).join('')}</div>`,
+receive:()=>{const a=cur(),many=a.ch==='BTC'||a.ch==='ADA';return `${head('接收 '+a.s,1)}</div><div class="scr mid"><p><b>只接受 ${CH[a.ch].n} 網路</b></p><div class="qr small">QR 位置<br>（示意，不可掃描）</div><p class="mono">${a.a}${many?'-'+S.ri:''}</p>
+<div class="acts"><button class="btn" data-act="toast" data-m="已複製地址">複製</button><button class="btn" data-act="toast" data-m="開啟系統分享">分享</button></div><button class="btn p" data-act="toast" data-m="請比對 Ledger 螢幕與手機上的完整地址">在 Ledger 上核對地址</button>
+${many?`<div class="kv" style="margin-top:16px"><span>收款地址 #${S.ri}</span><button data-act="newaddr" style="color:var(--pri);min-height:44px" class="b">換一個新地址</button></div><p class="small mute" style="text-align:left">舊地址仍然有效。換新地址只是讓別人較難把你的收款串在一起。</p>`:`<p class="small mute" style="text-align:left;margin-top:16px">${CH[a.ch].n} 每個帳戶固定使用一個地址。</p>`}</div>`},
+to:()=>`${head('傳送 '+cur().s,1)}</div><div class="scr"><div class="prog"><i class="on"></i><i></i><i></i></div><label class="field"><span>收款地址（${CH[cur().ch].n}）</span><input id="to" value="${esc(S.to)}" placeholder="貼上地址" autocomplete="off"></label>
+<div class="acts" style="margin:0"><button class="btn" data-act="toast" data-m="開啟相機掃描 QR">掃描 QR</button><button class="btn" data-act="paste">貼上</button></div><div id="simwarn">${simw()}</div>
+<div class="sec">通訊錄 <span class="tag n">提案</span></div><button class="row" data-act="contact"><span class="g"><b>${CONTACT.n}</b><br><span class="small mute mono">TDemoEx…9xKQ</span></span>${ic('next')}</button>
+<button class="btn p" id="nx" data-go="amount" ${toOk()?'':'disabled'} style="margin-top:24px">下一步</button></div>`,
+amount:()=>{const a=cur();return `${head('傳送 '+a.s,1)}</div><div class="scr"><div class="prog"><i class="on"></i><i class="on"></i><i></i></div><label class="field"><span>數量（${a.s}）</span><input id="amt" inputmode="decimal" value="${esc(S.amt)}" placeholder="0" class="num" style="font-size:24px;min-height:64px"></label>
+<div class="kv" style="border:0;padding-top:0"><span class="mute num">可用 ${hid(a.q)} ${a.s}</span><button class="b" data-act="max" style="color:var(--pri);min-height:44px">全部傳送</button></div><p id="aerr" class="small" style="color:var(--err)"></p>
+${a.ch==='BTC'||a.ch==='ETH'?`<div class="sec">手續費速度 <span class="tag n">提案</span></div>${FEES.map((f,i)=>`<button class="row" data-fee="${i}" role="radio" aria-checked="${S.fee===i}"><span class="g"><b>${f[0]}</b> <span class="small mute">${f[1]}</span></span><span class="num mute">${f[2]}</span><span style="width:24px;color:var(--pri)">${S.fee===i?ic('ok'):''}</span></button>`).join('')}`:note(`手續費由 ${CH[a.ch].s} 支付，下一步會顯示預估金額。`,'','clock')}
+<button class="btn p" id="nx" data-go="review" ${amtOk()?'':'disabled'} style="margin-top:20px">檢查交易</button></div>`},
+review:()=>{const a=cur();return `${head('確認交易',1)}</div><div class="scr"><div class="prog"><i class="on"></i><i class="on"></i><i class="on"></i></div><div class="total num">${esc(S.amt)} ${a.s}</div><p class="mute num">≈ ${fmt(Number(S.amt)*a.p)} USDT</p>
+<div class="sec">收款地址</div><p class="mono">${esc(S.to)}</p>${S.to===CONTACT.a?`<p class="small" style="color:var(--pri)">通訊錄：${CONTACT.n}</p>`:note('第一次傳到這個地址，請逐字核對。','w')}
+<div class="kv"><span class="mute">網路</span><b>${CH[a.ch].n} 主網</b></div><div class="kv"><span class="mute">手續費上限</span><span>由 App 估算（${CH[a.ch].s}）</span></div>${a.s==='NIGHT'?'<div class="kv"><span class="mute">附帶 ADA</span><span>會一起給收款人</span></div>':''}
+${note('送出後無法撤回。Ledger 上顯示的地址和金額必須與這裡相同。')}<button class="btn p" data-go="sign">到 Ledger 上確認</button></div>`},
+sign:()=>`${head('在 Ledger 上確認',1)}</div><div class="scr mid"><div class="device"><p class="small mute">Ledger 會顯示</p><p class="b num" style="font-size:20px">${esc(S.amt)} ${cur().s}</p><p class="mono small">${esc(S.to)}</p></div><p>逐字比對地址與數量，相同才在裝置上核准。</p><p class="mute small" style="margin:12px 0 24px">核准後會自動送出到 ${CH[cur().ch].n}。</p><button class="btn p" data-act="sent">示範：核准</button><button class="btn t" data-act="refuse">示範：拒絕</button></div>`,
+sent:()=>`${head('已送出')}</div><div class="scr mid" style="padding-top:60px"><div style="color:var(--pri)">${ic('clock')}</div><h2>等待區塊鏈確認</h2><p class="mute" style="margin:12px 0 28px">還沒完成。確認後會通知你，請不要重複傳送。</p><button class="btn p" data-tab="activity">查看進度</button><button class="btn t" data-tab="home">回到資產</button></div>`,
+refused:()=>`${head('交易已取消')}</div><div class="scr mid" style="padding-top:60px"><h2>你在 Ledger 上拒絕了交易</h2><p class="mute" style="margin:12px 0 28px">沒有送出任何資產。</p><button class="btn p" data-go="review">回去檢查</button><button class="btn t" data-tab="home">回到資產</button></div>`,
+activity:()=>`${head('活動')}</div><div class="scr">${chips()}${TX.filter(t=>S.filter==='ALL'||t.ch===S.filter).map(txrow).join('')||'<p class="mute">這條鏈還沒有紀錄</p>'}</div>${nav('activity')}`,
+tx:()=>{const t=TX[S.tx];return `${head(t.t+' '+t.s,1)}</div><div class="scr"><div class="total num">${hid(t.q)} ${t.s}</div><p style="color:${t.st==='已確認'?'var(--pri)':'var(--warn)'}" class="b">${t.st}</p>${t.st==='已確認'?'':note('不用重送。App 會持續查詢這筆交易。','','clock')}<div class="kv"><span class="mute">時間</span><span>${t.d}</span></div><div class="kv"><span class="mute">${t.t==='傳送'?'收款人':'來源'}</span><span>${t.to}</span></div><div class="kv"><span class="mute">網路</span><span>${CH[t.ch].n}</span></div><div class="kv"><span class="mute">交易 ID</span><span class="mono">示範-tx-000${t.id}</span></div><div class="acts"><button class="btn" data-act="toast" data-m="已複製交易 ID">複製 ID</button><button class="btn" data-act="toast" data-m="開啟對應的區塊瀏覽器">瀏覽器查看</button></div></div>`},
+accounts:()=>`${head('帳戶')}</div><div class="scr">${Object.keys(CH).map((c,i)=>`<button class="row" data-asset="${A.find(a=>a.ch===c).id}" data-to="receive">${coin(CH[c].s,c)}<span class="g"><b>${CH[c].n} 1</b><br><span class="small mute">${c==='ETH'?'代幣未更新':'更新於 14:20'}</span></span>${ic('next')}</button>`).join('')}<div style="height:20px"></div><button class="btn p" data-go="add">${ic('plus')}新增帳戶</button></div>${nav('accounts')}`,
+add:()=>`${head('新增帳戶',1)}</div><div class="scr"><button class="row" data-act="wiz"><span class="g"><b>從 Ledger 匯入</b><br><span class="small mute">可以查看、接收和傳送</span></span>${ic('next')}</button><button class="row" data-go="watch"><span class="g"><b>只觀察一個地址</b> <span class="tag n">提案</span><br><span class="small mute">不需要 Ledger，不能傳送</span></span>${ic('next')}</button><button class="row" data-go="fresh"><span class="g"><b>我還沒有錢包</b><br><span class="small mute">先在 Ledger 上建立</span></span>${ic('next')}</button></div>`,
+fresh:()=>`${head('先在 Ledger 上建立',1)}</div><div class="scr"><ol class="steps"><li>打開新的 Ledger，選擇建立新錢包。</li><li>設定 PIN。</li><li>把裝置螢幕顯示的 24 個字抄在紙上。</li><li>安裝要用的鏈的 App。</li><li>回到這裡匯入帳戶。</li></ol>${note('<b>這 24 個字只能寫在紙上。</b><br>不要拍照，也不要輸入手機、電腦或這個 App。','w')}<button class="btn p" data-act="wiz">我已經建立好了</button></div>`,
+watch:()=>`${head('只觀察一個地址',1)}</div><div class="scr"><div class="sec">網路</div><div class="scroll">${Object.keys(CH).map((c,i)=>`<button class="chip" aria-pressed="${i===1}">${CH[c].n}</button>`).join('')}</div><label class="field"><span>地址</span><input placeholder="貼上公開地址"></label><label class="field"><span>名稱</span><input placeholder="例如：交易所"></label>${note('BTC 與 ADA 一個錢包會有很多地址，只加一個地址時，餘額可能不完整。')}<button class="btn p" data-act="toast" data-m="示範：已加入觀察帳戶">加入</button></div>`,
+wiz:()=>{const names=S.pick.map(c=>CH[c].n);let b='';
+if(S.step===1)b=`<h2>連接 Ledger</h2><p class="mute">先解鎖你的 Ledger。</p><button class="row" data-via="usb">${ic('usb')}<span class="g"><b>USB</b><br><span class="small mute">第一次建議用這個</span></span>${ic('next')}</button><button class="row" data-via="bt">${ic('bt')}<span class="g"><b>藍牙</b><br><span class="small mute">Ledger 需開啟藍牙</span></span>${ic('next')}</button>`;
+if(S.step===2)b=`<h2>要匯入哪些鏈？</h2><p class="mute">可以一次選多條，會逐一完成。</p>${Object.keys(CH).map(c=>`<button class="row" role="checkbox" aria-checked="${S.pick.includes(c)}" data-pick="${c}">${coin(CH[c].s,c)}<span class="g"><b>${CH[c].n}</b></span><span style="color:var(--pri)">${S.pick.includes(c)?ic('ok'):''}</span></button>`).join('')}<details style="margin:12px 0"><summary class="b" style="min-height:44px">進階：帳戶編號</summary><p class="small mute">一般使用 0。只有在 Ledger Live 開過第二個帳戶時才改成 1。</p></details><button class="btn p" data-act="wizgo" ${S.pick.length?'':'disabled'}>開始匯入</button>`;
+if(S.step===3){const c=S.pick[S.idx];b=`<p class="small mute">第 ${S.idx+1} 條，共 ${S.pick.length} 條</p><h2>${CH[c].n}</h2>`+(S.err?note(`<b>${ERR[S.err][0]}</b><br>${ERR[S.err][1]}`,'e')+`<button class="btn p" data-act="retry">重試</button><button class="btn t" data-act="skip">先跳過這條鏈</button>`:`<div class="device"><p class="small mute">在 Ledger 上</p><p class="b">1. 打開 ${CH[c].n} App</p><p class="b">2. 核准顯示的${c==='BTC'?'公鑰':'地址'}</p></div><p class="mid mute">等待裝置…</p><button class="btn" data-act="okone">示範：已核准</button><button class="btn t" data-act="skip">先跳過這條鏈</button>`)}
+if(S.step===4){const ok=S.pick.filter(c=>S.done[c]);b=ok.length?`<h2>匯入完成</h2><p class="mute">正在自動取得餘額，不用再按更新。</p>${ok.map(c=>`<div class="row">${coin(CH[c].s,c)}<span class="g"><b>${CH[c].n} 1</b><br><span class="small mute">地址與 Ledger 相符</span></span><span style="color:var(--pri)">${ic('ok')}</span></div>`).join('')}<div style="height:16px"></div><button class="btn p" data-tab="home">查看資產</button><button class="btn t" data-act="wiz">再匯入其他鏈</button>`:`<h2>沒有匯入任何帳戶</h2><p class="mute" style="margin-bottom:20px">你跳過了所有的鏈。</p><button class="btn p" data-act="wiz">重新開始</button>`}
+return `${head('從 Ledger 匯入',1)}</div><div class="scr"><div class="prog">${[1,2,3,4].map(i=>`<i class="${i<=S.step?'on':''}"></i>`).join('')}</div>${b}</div>`},
+settings:()=>`${head('設定')}</div><div class="scr">${Object.entries(SET).map(([k,s])=>`<button class="row" data-set="${k}"><span class="g"><b>${s.t}</b><br><span class="small mute">${s.d}</span></span>${ic('next')}</button>`).join('')}<p class="small mute" style="margin-top:20px">私鑰與助記詞永遠留在 Ledger。</p></div>${nav('settings')}`,
+setting:()=>`${head(SET[S.set].t,1)}</div><div class="scr">${SET[S.set].b()}</div>`};
+const sw=(k,t,d)=>`<button class="row" role="switch" aria-checked="${S.sw[k]}" data-sw="${k}"><span class="g">${t}<br><span class="small mute">${d}</span></span><span class="sw"></span></button>`;
+const SET={
+sec:{t:'安全',d:'指紋解鎖、隱私模式',b:()=>sw('lock','用指紋或臉部解鎖 <span class="tag n">提案</span>','離開 App 後需要重新解鎖')+note('就算有人打開 App，沒有 Ledger 也無法傳送資產。','','ok')},
+alert:{t:'價格提醒',d:'漲跌 3% 時通知',b:()=>sw('alert','漲跌通知','只看你持有的幣')+sw('bg','背景檢查','約每 15 分鐘，可能因省電延後')+`<div class="sec">門檻</div><div class="scroll"><button class="chip" aria-pressed="true">±3%</button><button class="chip" aria-pressed="false">±5%</button></div><button class="btn" data-act="toast" data-m="已傳送測試通知">傳送測試通知</button><details style="margin-top:16px"><summary class="b" style="min-height:44px">沒收到通知？</summary><p class="small mute">這裡放背景執行紀錄、電池設定與背景測試，平常不會占用畫面。</p></details>`},
+show:{t:'顯示',d:'語言、深淺色、零餘額',b:()=>`<div class="sec">語言</div><div class="scroll"><button class="chip" aria-pressed="true">繁體中文</button><button class="chip" aria-pressed="false">简体中文</button><button class="chip" aria-pressed="false">English</button></div><button class="btn" data-act="theme" style="margin:12px 0">切換深淺色</button>`+sw('zero','隱藏零餘額','總估值不受影響')},
+data:{t:'資料來源',d:'Ethereum 代幣需要處理',b:()=>note('<b>Ethereum 代幣未能更新</b><br>預設來源拒絕連線。加入免費的 Alchemy 金鑰後即可讀取。','w')+['Ethereum · Alchemy','TRON · TronGrid','Cardano · Blockfrost'].map(x=>`<label class="field"><span>${x}</span><input type="password" placeholder="貼上金鑰（選填）" autocomplete="off"></label>`).join('')+`<button class="btn p" data-act="toast" data-m="示範：連線測試成功">儲存並測試連線</button>`},
+adv:{t:'進階',d:'地址掃描範圍',b:()=>`<label class="field"><span>連續幾個空地址後停止</span><input value="20" inputmode="numeric"></label><label class="field"><span>每個分支最多掃描</span><input value="200" inputmode="numeric"></label><p class="small mute">餘額看起來少了才需要調高。</p>`}};
+const txrow=t=>`<button class="row" data-tx="${t.id}">${coin(t.s,t.ch)}<span class="g"><b>${t.t} ${t.s}</b><br><span class="small ${t.st==='已確認'?'mute':''}" ${t.st==='已確認'?'':'style="color:var(--warn)"'}>${t.st} · ${t.d}</span></span><span class="num b">${hid(t.q)}</span></button>`;
+const simw=()=>similar()?note(`<b>這個地址很像「${CONTACT.n}」，但不一樣</b><br>只有開頭和結尾相同，可能是詐騙地址。`,'e')+`<button class="row" role="checkbox" aria-checked="${S.ack}" data-act="ack"><span class="g">我已逐字核對，仍要使用</span><span class="sw"></span></button>`:'';
+const toOk=()=>S.to.trim().length>9&&(!similar()||S.ack);
+const amtOk=()=>/^\d+(\.\d+)?$/.test(S.amt)&&Number(S.amt)>0&&Number(S.amt)<=Number(cur().q);
+</script>
+<script>
+const N={
+home:['資產首頁',['資產清單往上移，匯率縮成下方兩行。','餘額和價格合併成一個更新按鈕。','傳送、接收直接放首頁。','依價值排序；USDT 標出所屬網路。']],
+asset:['資產詳情',['單價、網路和手續費幣種放在一起。','只顯示這個資產自己的紀錄。']],
+history:['估值走勢',['保留原有四個區間。','固定標示「不是實際損益」。']],
+pickRecv:['選擇接收資產',['先選資產與網路，再顯示地址。']],pickSend:['選擇傳送資產',['目前只能從資產詳情進入，新版可從首頁開始。']],
+receive:['接收',['網路限制放在 QR 上方。','衍生路徑移到進階資訊，畫面不再出現 m/84\' 這類文字。']],
+to:['傳送 1：收款人',['一頁只處理一件事。','加入通訊錄與相似地址警告。','可用下方按鈕模擬詐騙地址。']],
+amount:['傳送 2：數量',['先檢查餘額，不足時立刻說明。','BTC 與 ETH 可選手續費速度。']],
+review:['傳送 3：確認',['第一次使用的地址會提醒。','手續費在實作時會顯示實際估算。']],
+sign:['Ledger 核准',['說明要比對什麼，以及核准後會自動送出。']],sent:['已送出',['清楚區分「已送出」和「已完成」。']],refused:['拒絕交易',['明確告知資產沒有送出。']],
+activity:['活動',['獨立成一頁，不再放在帳戶頁最下面。','外部轉入紀錄是提案，目前 App 只記錄自己送出的交易。']],tx:['交易詳情',['等待確認時，提醒不要重送。']],
+accounts:['帳戶',['一行一個帳戶，點入後查看地址。']],add:['新增帳戶',['用「可以做什麼」來區分選項。','說明助記詞必須在 Ledger 上建立。']],
+fresh:['還沒有錢包',['App 本身不產生也不接收助記詞。']],watch:['觀察地址',['提案功能，適合追蹤交易所或家人的地址。']],
+wiz:['Ledger 匯入',['一次選多條鏈，逐一引導。','錯誤改成中文與下一步。','完成後自動取得餘額；目前版本要自己按更新。']],
+settings:['設定',['一長頁拆成五個分類。']],setting:['設定內頁',['故障排除平常收合。','金鑰儲存後會測試連線。']]};
+const FLOW=[['home','首頁'],['wiz','匯入'],['pickSend','傳送'],['receive','接收'],['activity','活動'],['accounts','帳戶'],['settings','設定']];
+const F=[
+['a','匯入精靈','一次匯入多條鏈、中文錯誤說明、完成後自動更新餘額。','建議先做','解決目前最難用的步驟','小'],
+['b','資料來源檢查','儲存金鑰時測試連線，並指出哪條鏈沒有更新。','建議先做','Ethereum 代幣預設來源在這台電腦上回傳 403','小'],
+['c','通訊錄與相似地址警告','替常用地址命名，擋下首尾相同的詐騙地址。','建議先做','轉錯無法追回','小'],
+['d','指紋或臉部解鎖','別人拿到手機時，看不到你的資產。','建議先做','只保護查看，傳送本來就需要 Ledger','小'],
+['e','測試網模式','用沒有價值的測試幣練習收款和傳送。','建議先做','可安全測試完整流程，但四條鏈都要調整路徑、節點與簽名','大'],
+['f','完整交易紀錄','加入外部轉入，並可匯出 CSV。','值得做','更依賴 API 額度','中'],
+['g','手續費速度與加速','BTC、ETH 可選速度；卡住時可提高費用。','值得做','加速會建立取代交易，必須重新在 Ledger 核准','中'],
+['h','觀察地址','不連 Ledger 也能追蹤公開地址。','值得做','只能查看','小'],
+['i','質押資產','顯示 ADA 獎勵與 TRX 凍結數量。','值得做','目前總估值沒有包含它們；第一版只查看','中'],
+['j','代幣授權檢查','列出哪些合約可以動用你的 USDT。','值得做','先做查看，撤銷需要新的簽名流程','中'],
+['k','帳戶清單備份','加密匯出名稱、公鑰和地址編號，換手機不用重來。','值得做','不含私鑰，但會透露資產隱私','中'],
+['l','台幣估值','總額可切換 TWD。','可以等','Binance 之外要增加匯率來源','小'],
+['m','更多鏈','例如 Solana 或 Ethereum L2。','可以等','每條鏈都要新增地址、餘額、簽名與測試','大'],
+['n','App 內建立軟體錢包','在手機產生助記詞和私鑰。','不建議','會破壞「私鑰只在 Ledger」這個最重要的安全設計','大']];
+const $=s=>document.querySelector(s);
+const pickBtns=(k,id,o)=>o.map(x=>`<button class="chip" data-save="${k}" data-id="${id}" data-val="${x}" aria-pressed="${saved[k][id]===x}">${x}</button>`).join('');
+function sim(){const b=(a,t)=>`<button class="chip" data-act="${a}">${t}</button>`;
+ if(S.v==='wiz'&&S.step===3)return `<p class="b">模擬裝置狀況</p><div class="jump">${Object.entries({reject:'按了拒絕',wrong:'開錯 App',lock:'裝置鎖定',none:'找不到裝置'}).map(([k,t])=>`<button class="chip" data-err="${k}">${t}</button>`).join('')}</div>`;
+ if(S.v==='to')return `<p class="b">模擬</p><div class="jump">${b('fake','貼上相似的詐騙地址')}</div>`;return ''}
+function ui(){const n=N[S.v];return `<div class="split"><section class="phone" aria-label="手機原型">${V[S.v]()}</section><section class="notes"><p class="small mute">金額與地址都是示範資料，可直接點手機操作。</p><div class="jump">${FLOW.map(([v,t])=>`<button class="chip" data-jump="${v}" aria-pressed="${S.v===v}">${t}</button>`).join('')}</div>${sim()}<h2>${n[0]}</h2><ul>${n[1].map(x=>`<li>${x}</li>`).join('')}</ul><div class="verdict"><p class="b">這個畫面可以嗎？</p><div class="jump" style="margin-bottom:12px">${pickBtns('v',S.v,['可以','要修改'])}</div><label><span class="small b">想改的地方</span><textarea data-note="${S.v}" placeholder="例如：字太小、想先看到漲跌幅">${esc(saved.n[S.v]||'')}</textarea></label></div></section></div>`}
+function feat(){return `<div class="doc"><h1>要加入哪些功能？</h1><p class="mute">逐項選擇，最後到「匯出意見」複製給我。「規模」是程式改動的多寡。</p>${['建議先做','值得做','可以等','不建議'].map(g=>`<h2>${g}</h2>${F.filter(f=>f[3]===g).map(f=>`<div class="feat"><div><h3>${f[1]} ${'abdhil'.includes(f[0])?'<span class="tag n">v0.8.0 已完成</span> ':''}<span class="tag">規模 ${f[5]}</span></h3><p>${f[2]}</p><p class="small mute">${f[4]}</p></div><div class="pick">${pickBtns('f',f[0],['要','之後','不要'])}</div></div>`).join('')}`).join('')}</div>`}
+function proto(){const t=(h,r)=>`<div class="tw"><table><thead><tr>${h.map(x=>`<th scope="col">${x}</th>`).join('')}</tr></thead><tbody>${r.map(x=>`<tr><th scope="row">${x[0]}</th>${x.slice(1).map(y=>`<td>${y}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+return `<div class="doc"><h1>四條鏈的協議整理</h1><p>錢包裡沒有存放幣。幣記錄在區塊鏈上，錢包保管的是能動用它們的私鑰。</p>
+<h2>「新建錢包」分成三件事</h2><ol class="steps"><li><b>建立助記詞：</b>在 Ledger 裝置上完成。全部資產只靠這 24 個字復原。</li><li><b>匯入帳戶：</b>App 向 Ledger 讀取公鑰，算出地址。公鑰只能查看，不能花錢。</li><li><b>產生新地址：</b>BTC 與 ADA 可從同一個帳戶算出許多收款地址，錢仍屬於同一個帳戶。</li></ol>
+<h2>四條鏈比較</h2>${t(['','Bitcoin','Ethereum','TRON','Cardano'],[
+['記帳方式','UTXO，像一張張鈔票','帳戶餘額，像銀行帳戶','帳戶餘額','UTXO，一筆可同時帶多種代幣'],
+['地址開頭','bc1q（本 App 支援）','0x','T','addr1'],
+['本 App 路徑',"m/84'/0'/帳戶'","m/44'/60'/帳戶'/0/0","m/44'/195'/帳戶'/0/0","m/1852'/1815'/帳戶'"],
+['依據','BIP32、BIP84','BIP32、BIP44','BIP32、BIP44','BIP32-Ed25519、CIP-1852'],
+['簽名演算法','ECDSA secp256k1','ECDSA secp256k1','ECDSA secp256k1','Ed25519'],
+['多個收款地址','可以','每帳戶一個','每帳戶一個','可以'],
+['代幣標準','本 App 只支援 BTC','ERC-20','TRC-20、TRC-10','原生代幣，不需要合約'],
+['手續費','BTC，依交易大小','ETH，依 gas','TRX，或用頻寬與能量抵扣','ADA，依大小與執行成本'],
+['出塊時間','平均約 10 分鐘','約 12 秒','約 3 秒','平均約 20 秒'],
+['最常踩的坑','太小的零錢可能不划算','傳 USDT 也要留 ETH','新地址需要啟用；USDT 可能燒掉較多 TRX','傳代幣必須附帶少量 ADA']])}
+<h2>七種可傳送的資產</h2>${t(['資產','網路','手續費用什麼付','注意'],[['BTC','Bitcoin','BTC','只支援 Native SegWit 帳戶'],['ETH','Ethereum','ETH',''],['TRX','TRON','TRX',''],['ADA','Cardano','ADA',''],['USDT','Ethereum（ERC-20）','ETH','與 TRON 的 USDT 不通用'],['USDT','TRON（TRC-20）','TRX','與 Ethereum 的 USDT 不通用'],['NIGHT','Cardano 原生代幣','ADA','附帶的 ADA 會給收款人']])}
+<h2>一筆傳送怎麼完成</h2><ol class="steps"><li>App 查詢最新餘額、手續費與必要的鏈上資料。</li><li>App 組出未簽名交易，你在手機上檢查。</li><li>Ledger 顯示內容，你核准後才在裝置內簽名。</li><li>App 驗證簽名，廣播到網路。</li><li>交易被放進區塊後，App 才標示為已確認。</li></ol>
+<h2>資料從哪裡來</h2>${t(['用途','目前來源','2026-12-26 在這台電腦測試'],[['BTC 餘額','mempool.space，備援 Blockstream','兩者正常'],['ETH 餘額','PublicNode','正常'],['Ethereum 代幣','Blockscout；填金鑰後改用 Alchemy','Blockscout 拒絕連線（403）；Alchemy 未測'],['TRON','TronGrid','餘額正常；無金鑰時代幣資料被限流（429）'],['Cardano','Koios；填金鑰後改用 Blockfrost','Koios 正常；Blockfrost 未測'],['價格','Binance 現貨','正常']])}</div>`}
+function text(){const L=['Ledger Lens 審核意見','','【畫面】'];for(const k in N)if(saved.v[k]||saved.n[k])L.push(`- ${N[k][0]}：${saved.v[k]||'未選'}${saved.n[k]?'；'+saved.n[k]:''}`);if(L.length===3)L.push('- 尚未填寫');L.push('','【功能】');const z=L.length;for(const f of F)if(saved.f[f[0]])L.push(`- ${f[1]}：${saved.f[f[0]]}`);if(L.length===z)L.push('- 尚未選擇');return L.join('\n')}
+function sum(){return `<div class="doc"><h1>把意見交給我</h1><p class="mute">複製下面文字，貼回聊天室即可。選擇會存在這個瀏覽器中。</p><textarea id="out" readonly style="min-height:340px;margin:16px 0">${esc(text())}</textarea><button class="btn p" data-act="copy" style="max-width:240px">複製全部意見</button></div>`}
+let top0='';
+function draw(){const key=S.page+S.v+S.step+S.set,o=$('.scr'),y=o&&key===top0?o.scrollTop:0,same=key===top0;top0=key;$('#app').innerHTML={ui,feat,proto,sum}[S.page]();document.querySelectorAll('[data-page]').forEach(b=>b.setAttribute('aria-current',b.dataset.page===S.page));if($('.scr'))$('.scr').scrollTop=y;if(!same&&S.page!=='ui')scrollTo(0,0)}
+function go(v){if(v==='to'){S.to='';S.amt='';S.ack=false}S.hist.push([S.v,S.step]);S.v=v;draw()}
+function toast(m){const old=$('#toast');if(old)old.remove();const d=document.createElement('div');d.id='toast';d.setAttribute('role','status');d.textContent=m;d.style.cssText='position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#111f2e;color:#fff;padding:14px 20px;border-radius:10px;z-index:20;max-width:90vw;border:1px solid #60758e';document.body.append(d);setTimeout(()=>d.remove(),2400)}
+function wizNext(){S.err='';if(S.idx<S.pick.length-1)S.idx++;else S.step=4;draw()}
+const ACT={theme(){const r=document.documentElement;r.dataset.theme=r.dataset.theme==='dark'?'':'dark'},priv(){S.priv=!S.priv;draw()},back(){if(S.v==='wiz'&&(S.step===2||S.step===3)){S.step--;S.err='';S.idx=0;S.done={};return draw()}const h=S.hist.pop();S.v=h?h[0]:'home';if(h)S.step=h[1];draw()},toast(b){toast(b.dataset.m)},newaddr(){S.ri++;draw()},
+paste(){S.to='Demo-first-time-recipient-0009';S.ack=false;draw()},fake(){S.to=FAKE;S.ack=false;draw()},contact(){S.to=CONTACT.a;S.ack=false;draw()},ack(){S.ack=!S.ack;draw()},max(){S.amt=cur().q;draw()},sent(){S.hist=[];S.v='sent';draw()},refuse(){S.v='refused';draw()},
+wiz(){S.step=1;S.idx=0;S.done={};S.err='';go('wiz')},wizgo(){S.step=3;S.idx=0;S.done={};S.err='';draw()},okone(){S.done[S.pick[S.idx]]=1;wizNext()},skip:wizNext,retry(){S.err='';draw()},
+copy(){const o=$('#out');o.select();const ok=()=>toast('已複製，貼回聊天室即可');const fb=()=>{document.execCommand('copy')?ok():toast('無法自動複製，請手動選取文字')};navigator.clipboard?navigator.clipboard.writeText(o.value).then(ok,fb):fb()}};
+document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b||b.disabled)return;const d=b.dataset;
+if(d.page){S.page=d.page;draw()}else if(d.act)ACT[d.act](b);else if(d.tab){S.hist=[];S.v=d.tab;S.filter='ALL';draw()}else if(d.jump){S.hist=[];if(d.jump==='wiz'){S.v='accounts';ACT.wiz()}else{S.v=d.jump;S.filter='ALL';if(!['home','activity','accounts','settings'].includes(S.v))S.hist=[['home',1]];draw()}}
+else if(d.asset){S.asset=d.asset;S.ri=1;go(d.to)}else if(d.go)go(d.go);else if(d.filter){S.filter=d.filter;draw()}else if(d.tx){S.tx=+d.tx;go('tx')}else if(d.set){S.set=d.set;go('setting')}else if(d.sw){S.sw[d.sw]=!S.sw[d.sw];draw()}
+else if(d.via){S.via=d.via;S.step=2;draw()}else if(d.pick){S.pick=S.pick.includes(d.pick)?S.pick.filter(x=>x!==d.pick):[...S.pick,d.pick];draw()}else if(d.fee){S.fee=+d.fee;draw()}else if(d.err){S.err=d.err;draw()}
+else if(d.save){const o=saved[d.save];if(o[d.id]===d.val)delete o[d.id];else o[d.id]=d.val;save();draw()}
+else if(b.classList.contains('chip'))[...b.parentNode.children].forEach(x=>x.setAttribute('aria-pressed',x===b))});
+document.addEventListener('input',e=>{const t=e.target;if(t.dataset.note){saved.n[t.dataset.note]=t.value;save()}
+if(t.id==='to'){S.to=t.value;S.ack=false;$('#simwarn').innerHTML=simw();$('#nx').disabled=!toOk()}
+if(t.id==='amt'){S.amt=t.value;const ok=amtOk();$('#nx').disabled=!ok;$('#aerr').textContent=ok||!S.amt?'':Number(S.amt)>Number(cur().q)?'超過可用餘額':'請輸入大於 0 的數字'}});
+draw();
+</script>
+</body>
+</html>

@@ -22,6 +22,22 @@ Kotlin / Jetpack Compose Android companion for **Ledger Flex**. Import public ke
 - Android Keystore AES-GCM encryption for public keys, cached holdings and API credentials; app backup disabled.
 - Clearly marked, offline demo mode for previewing the interface.
 
+## Changed in v0.9.0
+
+- Four tabs: Assets, Activity, Accounts, Settings. Send and Receive start from the home screen; assets are sorted by value; one button refreshes prices and balances.
+- Sending is split into recipient, amount and review. Transactions have their own tab with explorer links.
+- Settings are grouped into Security, Price alerts, Display, Data sources and Advanced.
+- Address verification and signing reconnect to Ledger first, because opening a coin app drops the earlier session. This still needs a physical-device check.
+
+## Added in v0.8.0
+
+- **Import wizard**: choose several chains, follow one device step at a time, and get plain-language errors. The device session is reopened for every chain because switching Ledger apps drops USB/BLE. Balances load automatically afterwards.
+- **Watched addresses**: view a public address without Ledger. They cannot send and are excluded from totals unless enabled in Settings. One BTC/ADA address may show only part of a wallet.
+- **Staking, view only**: unclaimed Cardano rewards; staked, unstaking and unclaimed TRX. Delegated ADA is already in the normal balance and is not counted twice.
+- **TWD total**: USDT/TWD last price from MAX, fallback BitoPro, requested only when TWD is selected. Unit prices and history remain in USDT.
+- **App lock**: on by default when the phone has a screen lock; fingerprint, face or phone PIN. Grace period 0/1/5/30 minutes (default 5).
+- **Connection test** in Settings. If the Ethereum token index is blocked, USDT, USDC, DAI, WBTC, LINK and PAXG are read directly on-chain.
+
 ## Coverage and data sources
 
 | Chain | Imported path | Holdings source | Coverage |
