@@ -22,13 +22,16 @@ data class Asset(
     val value: BigDecimal get() = quantity.multiply(quote?.price ?: BigDecimal.ZERO)
 }
 data class Preferences(val language: String = "zh-TW", val theme: String = "system", val hideZeroBalance: Boolean = false, val hideZeroValue: Boolean = false, val revealHidden: Boolean = false, val privacy: Boolean = false, val scanGap: Int = 20, val scanMax: Int = 200, val blockfrostKey: String = "", val alchemyKey: String = "", val tronGridKey: String = "",
-    val currency: String = "USDT", val countWatched: Boolean = false, val appLock: Boolean = true, val lockGraceMinutes: Int = 5)
+    val currency: String = "USDT", val countWatched: Boolean = false, val appLock: Boolean = true, val lockGraceMinutes: Int = 5,
+    /** Taiwan and mainland China mark gains in red; most other markets use green. */
+    val redUp: Boolean = true)
 data class TokenMeta(val symbol: String, val name: String, val decimals: Int)
 /** [minor] marks a gap limited to tokens without a price: totals stay valid, but old rows must be retained. */
 data class AccountSnapshot(val assets: List<Asset>, val error: String? = null, val at: Long = System.currentTimeMillis(), val scanLimited: Boolean = false, val warning: String? = null, val complete: Boolean = true, val lastAttemptAt: Long = 0, val highestUsedReceiveIndex: Int = -1, val minor: String? = null)
 data class PortfolioState(val accounts: List<Account> = emptyList(), val snapshots: Map<String, AccountSnapshot> = emptyMap(), val preferences: Preferences = Preferences(), val busy: Boolean = false, val message: String? = null, val priceError: String? = null, val updatedAt: Long? = null, val spotMarkets: Map<String, SpotMarket> = emptyMap(), val priceBusy: Boolean = false, val transfers: List<TransferRecord> = emptyList(),
     val watchlist: Set<WatchCoin> = emptySet(), val watchQuotes: Map<WatchCoin, Quote> = emptyMap(),
-    val watchPriceError: String? = null, val twdRate: Quote? = null, val tokenMeta: Map<String, TokenMeta> = emptyMap()
+    val watchPriceError: String? = null, val twdRate: Quote? = null, val tokenMeta: Map<String, TokenMeta> = emptyMap(),
+    val receipts: Map<String, ReceiptLog> = emptyMap(), val receiptsBusy: Boolean = false, val dayOpens: Map<String, DayOpen> = emptyMap()
 ) {
     val assets get() = accounts.flatMap { snapshots[it.id]?.assets.orEmpty() }
     /** Watched addresses may belong to someone else, so they only count toward totals when the user opts in. */

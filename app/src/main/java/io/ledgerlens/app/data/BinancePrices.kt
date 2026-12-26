@@ -29,12 +29,12 @@ object PriceMapping {
         // Midnight's NIGHT identity and cardano-foundation/cardano-token-registry.
         "ADA:0691b2fecca1ac4f53cb6dfb00b7013e561d1f34403b957cbb5af1fa4e49474854" to "NIGHT"
     )
-    fun symbol(a: Asset): String? {
-        val contract = a.contract ?: return a.chain.symbol
-        if (a.isStaking) return a.chain.symbol
+    fun symbol(a: Asset): String? = if (a.isStaking) a.chain.symbol else symbol(a.chain, a.contract)
+    fun symbol(chain: Chain, contract: String?): String? {
+        if (contract == null) return chain.symbol
         // Ethereum and Cardano identities are hex; TRON's Base58 identity is case-sensitive.
-        val identity = if (a.chain == Chain.ETH || a.chain == Chain.ADA) contract.lowercase() else contract
-        return contracts["${a.chain.name}:$identity"]
+        val identity = if (chain == Chain.ETH || chain == Chain.ADA) contract.lowercase() else contract
+        return contracts["${chain.name}:$identity"]
     }
 }
 data class PriceBatch(
@@ -89,6 +89,21 @@ class BinancePrices(private val http: Http, cached: Map<String, SpotMarket> = em
             result[day] = close; previous = day
         }
         return result
+    }
+    /** Prices 24 hours ago for pairs already known to trade. A symbol without one stays absent instead of looking unchanged. */
+    suspend fun dayOpens(symbols: Set<String>): Map<String, DayOpen> = mutex.withLock {
+        val result = mutableMapOf<String, DayOpen>()
+        // Up to 20 pairs per request keeps this endpoint in its cheapest weight class.
+        for (batch in (symbols - "USDT").map { it + "USDT" }.filter { listings[it]?.tradable == true }.chunked(20)) {
+            val rows = JSONArray(readSpot("/api/v3/ticker/24hr?type=MINI&symbols=" + URLEncoder.encode(JSONArray(batch).toString(), "UTF-8")))
+            for (i in 0 until rows.length()) {
+                val row = rows.getJSONObject(i); val pair = row.getString("symbol")
+                check(pair in batch) { "Binance returned an unexpected price pair" }
+                val open = BigDecimal(row.getString("openPrice"))
+                if (open.signum() > 0) result[pair.removeSuffix("USDT")] = DayOpen(open, clock())
+            }
+        }
+        result
     }
     suspend fun prices(assets: List<Asset>, watch: Set<WatchCoin> = emptySet()): PriceBatch = mutex.withLock {
         val now = clock()

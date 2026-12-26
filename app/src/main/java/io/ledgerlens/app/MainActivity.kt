@@ -110,7 +110,7 @@ class MainActivity: ComponentActivity() {
                     onBatterySettings = { openBackgroundSettings(false) }, onBatteryOptimizationSettings = { openBackgroundSettings(true) },
                     onBackgroundTest = { withNotifications(model::scheduleBackgroundTest) },
                     onMarketOpened = model::openMarket, wizard = wizard, sources = sources,
-                    features = FeatureActions(model::openWizard, model::closeWizard, model::toggleWizardChain, model::startWizard, model::readWizardChain, model::skipWizardChain, model::watchAddress, model::renameAccount, model::checkSources))
+                    features = FeatureActions(model::openWizard, model::closeWizard, model::toggleWizardChain, model::startWizard, model::readWizardChain, model::skipWizardChain, model::watchAddress, model::renameAccount, model::checkSources, model::refreshReceipts))
                 }
             }
         }

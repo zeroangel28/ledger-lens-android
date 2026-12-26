@@ -25,7 +25,8 @@ import io.ledgerlens.app.model.*
 data class FeatureActions(
     val openWizard: () -> Unit = {}, val closeWizard: () -> Unit = {}, val toggleChain: (Chain) -> Unit = {}, val startWizard: (Int) -> Unit = {},
     val readChain: () -> Unit = {}, val skipChain: () -> Unit = {}, val watch: (Chain, String, String, () -> Unit) -> Unit = { _, _, _, _ -> },
-    val rename: (String, String) -> Unit = { _, _ -> }, val checkSources: () -> Unit = {}
+    val rename: (String, String) -> Unit = { _, _ -> }, val checkSources: () -> Unit = {},
+    val receipts: (Boolean) -> Unit = {}
 )
 
 private val big = Modifier.fillMaxWidth().heightIn(min = 52.dp)
@@ -119,7 +120,7 @@ private val big = Modifier.fillMaxWidth().heightIn(min = 52.dp)
                 val added = accounts.filter { it.id in w.imported }
                 Text(s[if (added.isEmpty()) "wizNone" else "wizDone"], style = MaterialTheme.typography.titleLarge)
                 if (added.isNotEmpty()) Text(s[if (busy) "wizFetching" else "wizFetched"], color = MaterialTheme.colorScheme.onSurfaceVariant)
-                added.forEach { a -> Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Outlined.Check, null, tint = MaterialTheme.colorScheme.primary); Text(a.name, style = MaterialTheme.typography.titleMedium) } }
+                added.forEach { a -> Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Outlined.Check, null, tint = LocalLensColors.current.success); Text(a.name, style = MaterialTheme.typography.titleMedium) } }
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 Button(onClick = actions.closeWizard, modifier = big) { Text(s["close"]) }
             }
@@ -142,7 +143,7 @@ private val big = Modifier.fillMaxWidth().heightIn(min = 52.dp)
     if (report.running) LinearProgressIndicator(Modifier.fillMaxWidth())
     report.results.forEach { r ->
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Icon(if (r.status == SourceStatus.OK) Icons.Outlined.Check else Icons.Outlined.CloudOff, null, tint = if (r.status == SourceStatus.OK) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
+            Icon(if (r.status == SourceStatus.OK) Icons.Outlined.Check else Icons.Outlined.CloudOff, null, tint = if (r.status == SourceStatus.OK) LocalLensColors.current.success else MaterialTheme.colorScheme.error)
             Column { Text("${r.label} · ${r.provider}"); Text(s["source" + r.status.name], style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (r.status != SourceStatus.OK && r.provider in setOf("Blockscout", "TronGrid", "Koios")) Text(s["sourceAdd" + r.provider], style = MaterialTheme.typography.bodySmall) }
         }

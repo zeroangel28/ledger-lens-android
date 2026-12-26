@@ -90,6 +90,38 @@ class FeatureUiTest {
         compose.onNodeWithText("活動").performClick(); compose.onNodeWithText("−200").performClick()
         compose.onNodeWithText("不用重送。", substring = true).assertIsDisplayed(); compose.onNodeWithText(txid).performScrollTo().assertIsDisplayed()
     }
+    private fun received(): PortfolioState {
+        val at = System.currentTimeMillis(); fun row(symbol: String, amount: String, contract: String?, tx: String) = Receipt(tx.repeat(64), "t", Chain.TRON, symbol, amount, at, "TPayer", contract)
+        return funded().copy(receipts = mapOf("t" to ReceiptLog(listOf(row("USDT", "12.5", TRON_USDT, "1"), row("USDT", "999", "TFake", "2")), at, at), "e" to ReceiptLog(error = RECEIPT_KEY_NEEDED, attemptedAt = at)))
+    }
+    @Test fun activityListsReceivedAssetsAndKeepsFakeTokensAside() {
+        val asked = mutableListOf<Boolean>()
+        compose.setContent { LensTheme("light") { LensApp(received(), emptyList(), null, {}, {}, {}, {}, {}, {}, {}, {}, {}, features = FeatureActions(receipts = { asked += it })) } }
+        compose.onNodeWithText("活動").performClick(); compose.onNodeWithText("+12.5").assertIsDisplayed(); compose.onNodeWithText("−200").assertIsDisplayed()
+        compose.onNodeWithText("收到").performClick(); compose.onAllNodesWithText("−200").assertCountEquals(0); compose.onAllNodesWithText("+999").assertCountEquals(0)
+        compose.onNodeWithText("需要 Alchemy 金鑰", substring = true).assertIsDisplayed()
+        scrollTo("顯示未驗證代幣（1）").performClick(); scrollTo("+999").performClick()
+        compose.onNodeWithText("名稱可能是仿冒的", substring = true).assertIsDisplayed(); compose.onNodeWithText("TPayer").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("返回").performClick(); compose.onNodeWithContentDescription("更新交易與收款").performClick()
+        compose.runOnIdle { assertEquals(listOf(false, true), asked) }
+        scrollTo("前往資料來源設定").performClick(); compose.onNodeWithText("儲存並測試連線").assertExists()
+    }
+    @Test fun homeShowsDayChangeAndAllocationUnlessPrivate() {
+        val now = System.currentTimeMillis(); val btc = Account("b", "BTC 1", Chain.BTC, Chain.BTC.path(0), "k", "DEMO"); val ada = Account("a", "ADA 1", Chain.ADA, Chain.ADA.path(0), "k", "DEMO")
+        fun holding(a: Account, quantity: Int, price: String) = a.id to AccountSnapshot(listOf(nativePlaceholder(a).copy(quantity = BigDecimal(quantity), balanceKnown = true, quote = Quote(BigDecimal(price), QuoteState.LIVE, now))))
+        var shown by mutableStateOf(PortfolioState(listOf(btc, ada), mapOf(holding(btc, 1, "300"), holding(ada, 100, "1")), dayOpens = mapOf("BTC" to DayOpen(BigDecimal(250), now), "ADA" to DayOpen(BigDecimal("1.25"), now))))
+        compose.setContent { LensTheme("dark") { LensApp(shown, emptyList(), null, {}, {}, {}, {}, {}, {}, {}, {}, {}) } }
+        compose.onNodeWithText("+6.67%  +25.00 USDT · 24 小時漲跌").assertIsDisplayed(); scrollTo("−20.00%").assertExists(); scrollTo("+20.00%").assertExists()
+        scrollTo("資產佔比").performClick(); compose.onAllNodesWithText("75.0%", substring = true).onLast().assertExists(); compose.onNodeWithText("沒有報價的資產不列入", substring = true).assertExists()
+        compose.runOnIdle { shown = shown.copy(preferences = Preferences(privacy = true)) }
+        compose.onAllNodesWithText("%", substring = true).assertCountEquals(0)
+    }
+    @Test fun gainColorsCanBeSwapped() {
+        var saved = Preferences()
+        compose.setContent { var s by remember { mutableStateOf(PortfolioState()) }; LensTheme("light") { LensApp(s, emptyList(), null, {}, {}, {}, {}, {}, { saved = it; s = s.copy(preferences = it) }, {}, {}, {}) } }
+        compose.onNodeWithText("設定").performClick(); compose.onNodeWithText("顯示").performClick(); compose.runOnIdle { assertTrue(saved.redUp) }
+        scrollTo("綠漲紅跌").performClick(); compose.runOnIdle { assertFalse(saved.redUp) }
+    }
     @Test fun removingAnAccountNeedsConfirmation() {
         var removed: String? = null
         compose.setContent { LensTheme("light") { LensApp(funded(), emptyList(), null, {}, {}, {}, {}, {}, {}, {}, { removed = it }, {}) } }

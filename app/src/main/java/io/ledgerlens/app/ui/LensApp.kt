@@ -31,6 +31,9 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -62,6 +65,15 @@ internal fun shortQuantity(n: BigDecimal): String {
 }
 /** Two decimals are enough for a reference rate; only rates below 1 keep significant digits. */
 internal fun shortRate(n: BigDecimal): String = if (n >= BigDecimal.ONE) money(n) else n.round(java.math.MathContext(3)).stripTrailingZeros().toPlainString()
+/** Signs are written out: color alone would not work for color-blind readers or when the convention is swapped. */
+internal fun signedPercent(n: BigDecimal): String = when (n.signum()) { 1 -> "+"; -1 -> "−"; else -> "" } + money(n.abs()) + "%"
+internal fun sharePercent(n: BigDecimal): String = if (n < BigDecimal("0.1")) "<0.1%" else n.setScale(1, RoundingMode.HALF_UP).toPlainString() + "%"
+@Composable private fun moveColor(n: BigDecimal, redUp: Boolean, hero: Boolean = false): Color {
+    val c = LocalLensColors.current
+    return when { n.signum() == 0 -> if (hero) c.heroMuted else MaterialTheme.colorScheme.onSurfaceVariant; (n.signum() > 0) == redUp -> if (hero) c.heroRed else c.red; else -> if (hero) c.heroGreen else c.green }
+}
+/** Receipts can be years old, so the year appears whenever it is not the current one. */
+private fun receivedAt(at: Long): String { val zone = java.time.ZoneId.systemDefault(); val day = java.time.Instant.ofEpochMilli(at).atZone(zone); return if (day.year == java.time.LocalDate.now(zone).year) timestamp(at) else SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date(at)) }
 private fun timestamp(at: Long?) = if (at == null || at == 0L) "—" else SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(Date(at))
 private val primaryButton = Modifier.fillMaxWidth().heightIn(min = 52.dp)
 private const val HOME = 5
@@ -95,11 +107,14 @@ private val unresolved = setOf(TransferStatus.SUBMITTING, TransferStatus.PENDING
     var assetId by rememberSaveable { mutableStateOf<String?>(null) }
     var accountId by rememberSaveable { mutableStateOf<String?>(null) }
     var txid by rememberSaveable { mutableStateOf<String?>(null) }
+    var receiptId by rememberSaveable { mutableStateOf<String?>(null) }
+    var allocationOpen by rememberSaveable { mutableStateOf(false) }
     var receiving by rememberSaveable { mutableStateOf<String?>(null) }
     var receivingAsset by rememberSaveable { mutableStateOf<String?>(null) }
     var historyOpen by rememberSaveable { mutableStateOf(false) }
     val shown = if (preview) demoState().copy(preferences = state.preferences) else state
     val destinations = listOf(Triple(HOME, "overview", Icons.Outlined.AccountBalanceWallet), Triple(ACTIVITY, "activity", Icons.Outlined.Receipt), Triple(ACCOUNTS, "accounts", Icons.Outlined.Key), Triple(SETTINGS, "settings", Icons.Outlined.Settings))
+    LaunchedEffect(tab) { if (tab == ACTIVITY) features.receipts(false) }
     LaunchedEffect(connection) { if (connection != null) connect = false }
     BackHandler(tab != HOME) { if (tab == SETTINGS && settingsPage != null) settingsPage = null else tab = HOME }
     fun openReceive(asset: Asset) { receiving = asset.accountId; receivingAsset = asset.id }
@@ -112,9 +127,9 @@ private val unresolved = setOf(TransferStatus.SUBMITTING, TransferStatus.PENDING
                         IconButton(onClick = { onPreferences(state.preferences.copy(privacy = !state.preferences.privacy)) }) { Icon(if (state.preferences.privacy) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility, s[if (state.preferences.privacy) "reveal" else "private"]) }
                         IconButton(onClick = { if (state.accounts.isEmpty()) onPrices() else onRefresh() }, enabled = !state.busy) { Icon(Icons.Outlined.Refresh, s["refreshAll"]) }
                     }
-                    if (tab == ACTIVITY) IconButton(onClick = onStatus) { Icon(Icons.Outlined.Refresh, s["checkStatus"]) }
+                    if (tab == ACTIVITY) IconButton(onClick = { onStatus(); features.receipts(true) }) { Icon(Icons.Outlined.Refresh, s["checkStatus"]) }
                 })
-            if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (state.busy || tab == ACTIVITY && state.receiptsBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
         } },
         bottomBar = { NavigationBar { destinations.forEach { (id, key, icon) ->
             NavigationBarItem(selected = tab == id, onClick = {
@@ -131,8 +146,8 @@ private val unresolved = setOf(TransferStatus.SUBMITTING, TransferStatus.PENDING
             val page = Modifier.widthIn(max = 840.dp).fillMaxWidth()
             when (tab) {
                 HOME -> Home(shown, s, preview, page, onPreview = { preview = !preview }, onAdd = { adding = true }, onHistory = { historyOpen = true; onHistory() }, onPick = { picking = it },
-                    onAsset = { assetId = it.id }, onSources = { settingsPage = "Data"; tab = SETTINGS })
-                ACTIVITY -> Activity(state, s, page) { txid = it.txid }
+                    onAsset = { assetId = it.id }, onSources = { settingsPage = "Data"; tab = SETTINGS }, onAllocation = { allocationOpen = true })
+                ACTIVITY -> Activity(state, s, page, { settingsPage = "Data"; tab = SETTINGS }, { receiptId = it.id }) { txid = it.txid }
                 ACCOUNTS -> Accounts(state, s, page, { adding = true }) { accountId = it.id }
                 else -> Settings(settingsPage, { settingsPage = it }, state.preferences, s, onPreferences, page, sources, features.checkSources) {
                     PriceAlertSettingsPanel(priceAlerts, s, onPriceAlerts, onTestNotification, onNotificationSettings, backgroundHealth, onBatterySettings, onBatteryOptimizationSettings, onBackgroundTest)
@@ -143,13 +158,15 @@ private val unresolved = setOf(TransferStatus.SUBMITTING, TransferStatus.PENDING
     if (historyOpen) ModalBottomSheet(onDismissRequest = { historyOpen = false }) {
         Column(Modifier.padding(16.dp).verticalScroll(rememberScrollState())) { HistoryChartCard(history, state.preferences.privacy, s, onHistory) }
     }
+    if (allocationOpen) ModalBottomSheet(onDismissRequest = { allocationOpen = false }) { AllocationSheet(shown, s) }
     shown.assets.find { it.id == assetId }?.let { asset ->
-        AssetScreen(asset, shown, s, preview, { assetId = null }, { onSend(asset.id) }, { openReceive(asset) }, { onHide(asset.id) }) { txid = it.txid }
+        AssetScreen(asset, shown, s, preview, { assetId = null }, { onSend(asset.id) }, { openReceive(asset) }, { onHide(asset.id) }, { receiptId = it.id }) { txid = it.txid }
     }
     state.accounts.find { it.id == accountId }?.let { a ->
         AccountScreen(a, state, s, { accountId = null }, { receiving = a.id; receivingAsset = null }, { features.rename(a.id, it) }) { onRemove(a.id); accountId = null }
     }
     state.transfers.find { it.txid == txid }?.let { TransferDetail(it, s, state.preferences.privacy) { txid = null } }
+    state.receipts.values.firstNotNullOfOrNull { log -> log.rows.find { it.id == receiptId } }?.let { ReceiptDetail(it, state, s) { receiptId = null } }
     picking?.let { mode -> PickAsset(mode, state, s, { picking = null }) { asset -> picking = null; if (mode == "send") onSend(asset.id) else openReceive(asset) } }
     if (connect) ModalBottomSheet(onDismissRequest = { if (!state.busy) connect = false }) { ConnectionPanel(state, devices, connection, s, onUsb, onScan, onBle, onDisconnect) }
     if (!connect) {
@@ -171,21 +188,26 @@ private fun stakingLabel(asset: Asset, s: Strings) = if (asset.isStaking) " · "
 private fun assetValue(asset: Asset, state: PortfolioState): String? {
     if (!asset.balanceKnown || asset.quote == null || asset.quote.state == QuoteState.MISSING) return null
     if (state.preferences.privacy) return "••••"
+    return inCurrency(asset.value, state)
+}
+private fun inCurrency(value: BigDecimal, state: PortfolioState): String {
     val rate = state.twdRate?.takeIf { state.preferences.currency == "TWD" }
-    return if (rate != null) formatTwd(asset.value, rate) else money(asset.value) + " USDT"
+    return if (rate != null) formatTwd(value, rate) else money(value) + " USDT"
 }
 
 @Composable private fun Coin(symbol: String, chain: Chain) {
-    val color = when (chain) { Chain.BTC -> Color(0xFFA95300); Chain.ETH -> Color(0xFF4A5A8C); Chain.TRON -> Color(0xFFB3202A); Chain.ADA -> Color(0xFF1F5FAE) }
+    val color = when (chain) { Chain.BTC -> Color(0xFFB25A00); Chain.ETH -> Color(0xFF5A6178); Chain.TRON -> Color(0xFFBF2630); Chain.ADA -> Color(0xFF1267B8) }
     Box(Modifier.size(40.dp).background(color, CircleShape), contentAlignment = Alignment.Center) { Text(symbol.take(4), color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1) }
 }
-@Composable internal fun ListRow(title: String, subtitle: String, onClick: () -> Unit, lead: (@Composable () -> Unit)? = null, end: String? = null, endSub: String? = null, alert: Boolean = false) {
+/** An unverified token must not borrow a familiar badge: "USDT-GIFT" would otherwise be shortened to "USDT". */
+@Composable private fun UnknownCoin() = Box(Modifier.size(40.dp).background(MaterialTheme.colorScheme.surfaceVariant, CircleShape), contentAlignment = Alignment.Center) { Text("?", color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Bold) }
+@Composable internal fun ListRow(title: String, subtitle: String, onClick: () -> Unit, lead: (@Composable () -> Unit)? = null, end: String? = null, endSub: String? = null, alert: Boolean = false, note: AnnotatedString? = null) {
     Column {
         Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).heightIn(min = 64.dp).padding(vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             lead?.invoke()
             Column(Modifier.weight(1f)) {
                 Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = if (alert) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(if (note == null) AnnotatedString(subtitle) else AnnotatedString("$subtitle · ") + note, style = MaterialTheme.typography.bodySmall, color = if (alert) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (end == null) Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             else Column(horizontalAlignment = Alignment.End) {
@@ -212,10 +234,45 @@ private fun assetValue(asset: Asset, state: PortfolioState): String? {
     val subtitle = listOfNotNull(asset.chain.title, if (account?.watchOnly == true) s["watchTag"] else null, account?.name.takeIf { (several || account?.watchOnly == true) && it != asset.chain.title }, s["hidden"].takeIf { asset.hidden }, price).joinToString(" · ")
     val amount = if (privacy) "••••" else if (!asset.balanceKnown) s["unknownBalance"] else shortQuantity(asset.quantity) + " " + asset.symbol
     val value = assetValue(asset, state)
-    ListRow(asset.symbol + stakingLabel(asset, s), subtitle, onClick, { Coin(asset.symbol, asset.chain) }, value ?: amount, amount.takeIf { value != null })
+    val change = if (privacy) null else priceDayChange(asset, state.dayOpens)?.let { buildAnnotatedString { withStyle(SpanStyle(color = moveColor(it, state.preferences.redUp), fontWeight = FontWeight.Medium)) { append(signedPercent(it)) } } }
+    ListRow(asset.symbol + stakingLabel(asset, s), subtitle, onClick, { Coin(asset.symbol, asset.chain) }, value ?: amount, amount.takeIf { value != null }, note = change)
 }
 
-@Composable private fun Home(state: PortfolioState, s: Strings, preview: Boolean, modifier: Modifier, onPreview: () -> Unit, onAdd: () -> Unit, onHistory: () -> Unit, onPick: (String) -> Unit, onAsset: (Asset) -> Unit, onSources: () -> Unit) {
+@Composable private fun ShareRow(symbol: String, percent: BigDecimal, detail: String? = null) {
+    // One hue for every row: the label names the coin, so the bar only has to show size.
+    Row(Modifier.fillMaxWidth().padding(vertical = 5.dp).semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(symbol, Modifier.width(72.dp), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Box(Modifier.weight(1f).height(8.dp).background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(4.dp))) {
+            Box(Modifier.fillMaxHeight().fillMaxWidth(percent.toFloat().div(100f).coerceIn(0.01f, 1f)).background(MaterialTheme.colorScheme.primary, RoundedCornerShape(4.dp)))
+        }
+        // A fixed column keeps every track the same length, otherwise the bars could not be compared.
+        Column(horizontalAlignment = Alignment.End, modifier = Modifier.width(if (detail == null) 56.dp else 120.dp)) {
+            Text(sharePercent(percent), style = MaterialTheme.typography.bodyMedium)
+            detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        }
+    }
+}
+@Composable private fun AllocationCard(slices: List<AllocationSlice>, s: Strings, onOpen: () -> Unit) {
+    Surface(onClick = onOpen, color = MaterialTheme.colorScheme.surfaceContainerLow, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
+        Column(Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) { Text(s["allocation"], Modifier.weight(1f), style = MaterialTheme.typography.titleSmall); Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+            // Folding a single asset into "other" would hide its name without saving a row.
+            val top = if (slices.size <= 4) slices else slices.take(3)
+            top.forEach { ShareRow(it.symbol, it.percent) }
+            if (slices.size > top.size) ShareRow(s["allocationOther"], slices.drop(top.size).fold(BigDecimal.ZERO) { sum, slice -> sum + slice.percent })
+        }
+    }
+}
+@Composable private fun AllocationSheet(state: PortfolioState, s: Strings) {
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(s["allocation"], style = MaterialTheme.typography.headlineSmall)
+        if (state.preferences.privacy) Text(s["allocationPrivacy"], color = MaterialTheme.colorScheme.onSurfaceVariant)
+        else allocation(state).forEach { ShareRow(it.symbol, it.percent, inCurrency(it.value, state)) }
+        Text(s["allocationBasis"], style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable private fun Home(state: PortfolioState, s: Strings, preview: Boolean, modifier: Modifier, onPreview: () -> Unit, onAdd: () -> Unit, onHistory: () -> Unit, onPick: (String) -> Unit, onAsset: (Asset) -> Unit, onSources: () -> Unit, onAllocation: () -> Unit) {
     var chain by rememberSaveable { mutableStateOf<String?>(null) }
     val list = rememberLazyListState(); LaunchedEffect(preview) { list.scrollToItem(0) }
     LazyColumn(modifier, state = list, contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp)) {
@@ -237,10 +294,12 @@ private fun assetValue(asset: Asset, state: PortfolioState): String? {
             val incomplete = state.accounts.filter { a -> state.snapshots[a.id]?.let { it.error != null || it.warning != null } == true }.map { it.chain.title }.distinct()
             if (!preview && incomplete.isNotEmpty()) item {
                 Surface(onClick = onSources, color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(12.dp), modifier = Modifier.padding(bottom = 12.dp)) {
-                    Row(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) { Icon(Icons.Outlined.CloudOff, null); Column { Text(s["sourceIncomplete"] + incomplete.joinToString("、")); Text(s["sourceOpen"], color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge) } }
+                    Row(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) { Icon(Icons.Outlined.CloudOff, null, tint = LocalLensColors.current.warning); Column { Text(s["sourceIncomplete"] + incomplete.joinToString("、")); Text(s["sourceOpen"], color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge) } }
                 }
             }
             if (!preview && state.priceError != null) item { Notice(s["priceError"] + "\n" + s.explain(state.priceError), Icons.Outlined.CloudOff) }
+            val slices = if (state.preferences.privacy) emptyList() else allocation(state)
+            if (slices.size > 1) item { AllocationCard(slices, s, onAllocation) }
             item { ChainChips(chain, s) { chain = it } }
             val assets = state.visible.filter { chain == null || it.chain.name == chain }.sortedWith(compareByDescending<Asset> { it.value }.thenBy { it.symbol })
             if (assets.isEmpty()) item { Text(s["hiddenEmpty"], Modifier.padding(vertical = 24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -262,17 +321,25 @@ private fun assetValue(asset: Asset, state: PortfolioState): String? {
 @Composable private fun Total(state: PortfolioState, s: Strings, preview: Boolean, onHistory: () -> Unit) {
     val privacy = state.preferences.privacy; val twd = state.preferences.currency == "TWD"; val rate = state.twdRate
     val balanceAt = state.countedAccounts.mapNotNull { state.snapshots[it.id]?.at?.takeIf { at -> at > 0 } }.minOrNull()
-    Column(Modifier.fillMaxWidth().clickable(enabled = !preview, role = Role.Button, onClickLabel = s["historyTitle"], onClick = onHistory).padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(s[if (state.valuationComplete || !state.hasKnownValuation) "walletEstimate" else "walletPartial"], color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(when { privacy -> "••••"; !state.hasKnownValuation -> "—"; twd && rate != null -> formatTwd(state.total, rate); else -> money(state.total) + " USDT" }, style = MaterialTheme.typography.headlineLarge)
-        if (twd && !privacy) Text(if (rate == null) s["twdUnavailable"] else (if (state.hasKnownValuation) money(state.total) + " USDT · " else "") + "1 USDT = NT$ " + quantity(rate.price), style = MaterialTheme.typography.bodyMedium)
-        if (!preview) Text(s["balanceAt"] + " " + timestamp(balanceAt) + " · " + s["priceAt"] + " " + timestamp(state.updatedAt), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (state.accounts.any { it.watchOnly } && !state.preferences.countWatched) Text(s["watchExcluded"], style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (!preview) Text(s["viewHistory"], style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+    val colors = LocalLensColors.current
+    Surface(color = colors.hero, contentColor = colors.onHero, shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+        Column(Modifier.clickable(enabled = !preview, role = Role.Button, onClickLabel = s["historyTitle"], onClick = onHistory).padding(20.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(s[if (state.valuationComplete || !state.hasKnownValuation) "walletEstimate" else "walletPartial"], color = colors.heroMuted)
+            // A smaller unit keeps six-figure totals on one line inside the card.
+            Text(when { privacy -> AnnotatedString("••••"); !state.hasKnownValuation -> AnnotatedString("—"); twd && rate != null -> AnnotatedString(formatTwd(state.total, rate)); else -> buildAnnotatedString { append(money(state.total)); withStyle(SpanStyle(fontSize = 18.sp)) { append(" USDT") } } }, style = MaterialTheme.typography.headlineLarge)
+            if (twd && !privacy) Text(if (rate == null) s["twdUnavailable"] else (if (state.hasKnownValuation) money(state.total) + " USDT · " else "") + "1 USDT = NT$ " + quantity(rate.price), style = MaterialTheme.typography.bodyMedium)
+            if (!privacy) portfolioDayChange(state)?.let { change ->
+                val sign = when (change.amount.signum()) { 1 -> "+"; -1 -> "−"; else -> "" }
+                Text(buildAnnotatedString { withStyle(SpanStyle(color = moveColor(change.percent, state.preferences.redUp, hero = true), fontWeight = FontWeight.SemiBold)) { append(signedPercent(change.percent)) }; append("  " + sign + inCurrency(change.amount.abs(), state)); withStyle(SpanStyle(color = colors.heroMuted)) { append(" · " + s["dayChange"]) } }, style = MaterialTheme.typography.bodyMedium)
+            }
+            if (!preview) Text(s["balanceAt"] + " " + timestamp(balanceAt) + " · " + s["priceAt"] + " " + timestamp(state.updatedAt), style = MaterialTheme.typography.bodySmall, color = colors.heroMuted)
+            if (state.accounts.any { it.watchOnly } && !state.preferences.countWatched) Text(s["watchExcluded"], style = MaterialTheme.typography.bodySmall, color = colors.heroMuted)
+            if (!preview) Text(s["viewHistory"], Modifier.padding(top = 4.dp), style = MaterialTheme.typography.labelLarge)
+        }
     }
 }
 
-@Composable private fun AssetScreen(asset: Asset, state: PortfolioState, s: Strings, preview: Boolean, onClose: () -> Unit, onSend: () -> Unit, onReceive: () -> Unit, onHide: () -> Unit, onTransfer: (TransferRecord) -> Unit) {
+@Composable private fun AssetScreen(asset: Asset, state: PortfolioState, s: Strings, preview: Boolean, onClose: () -> Unit, onSend: () -> Unit, onReceive: () -> Unit, onHide: () -> Unit, onReceipt: (Receipt) -> Unit, onTransfer: (TransferRecord) -> Unit) {
     val privacy = state.preferences.privacy; val account = state.accounts.find { it.id == asset.accountId }
     TransferWindow(asset.symbol + stakingLabel(asset, s), s, false, onClose) {
         Column {
@@ -286,13 +353,15 @@ private fun assetValue(asset: Asset, state: PortfolioState): String? {
         }
         Column {
             DetailLine(s["price"], if (privacy) "••••" else asset.quote?.takeIf { it.state != QuoteState.MISSING }?.let { quantity(it.price) } ?: s["noPrice"])
+            if (!privacy) priceDayChange(asset, state.dayOpens)?.let { DetailLine(s["dayChange"], signedPercent(it)) }
             DetailLine(s["priceTime"], timestamp(asset.quote?.at))
             DetailLine(s["network"], asset.chain.title + " · Mainnet")
             DetailLine(s["accounts"], account?.name.orEmpty())
             if (canTransfer(asset)) DetailLine(s["feePaidIn"], asset.chain.symbol)
         }
-        val records = state.transfers.filter { it.accountId == asset.accountId && it.symbol == asset.symbol }
-        if (records.isNotEmpty() && !asset.isStaking) Column { Text(s["assetActivity"], style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant); records.take(10).forEach { r -> TransferRow(r, s, privacy) { onTransfer(r) } } }
+        val records = (state.transfers.filter { it.accountId == asset.accountId && it.symbol == asset.symbol }.map { it.createdAt to it as Any } +
+            state.receipts[asset.accountId]?.rows.orEmpty().filter { it.contract == asset.contract }.map { it.at to it as Any }).sortedByDescending { it.first }
+        if (records.isNotEmpty() && !asset.isStaking) Column { Text(s["assetActivity"], style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant); records.take(10).forEach { (_, r) -> if (r is TransferRecord) TransferRow(r, s, privacy) { onTransfer(r) } else if (r is Receipt) ReceiptRow(r, state, s) { onReceipt(r) } } }
         if (asset.contract != null && !asset.isStaking) Advanced(s) { Text(s["contract"], style = MaterialTheme.typography.labelLarge); Text(asset.contract, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) }
         if (!preview) TextButton(onClick = onHide, modifier = primaryButton) { Text(s[if (asset.hidden) "show" else "hide"]) }
     }
@@ -313,20 +382,66 @@ private fun assetValue(asset: Asset, state: PortfolioState): String? {
 
 @Composable private fun TransferRow(r: TransferRecord, s: Strings, privacy: Boolean, onClick: () -> Unit) =
     ListRow(s["send"] + " " + r.symbol, s["short" + r.status.name] + " · " + timestamp(r.createdAt), onClick, { Coin(r.symbol, r.chain) }, if (privacy) "••••" else "−" + r.amount, alert = r.status == TransferStatus.FAILED || r.status == TransferStatus.UNKNOWN)
-@Composable private fun Activity(state: PortfolioState, s: Strings, modifier: Modifier, onOpen: (TransferRecord) -> Unit) {
+@Composable private fun ReceiptRow(r: Receipt, state: PortfolioState, s: Strings, onClick: () -> Unit) {
+    val account = state.accounts.find { it.id == r.accountId }?.name?.takeIf { state.accounts.count { a -> a.chain == r.chain } > 1 }
+    ListRow(s["received"] + " " + r.symbol, listOfNotNull(s["unverified"].takeIf { !r.verified }, r.chain.title.takeIf { r.contract != null }, account, receivedAt(r.at)).joinToString(" · "), onClick, { if (r.verified) Coin(r.symbol, r.chain) else UnknownCoin() }, if (state.preferences.privacy) "••••" else "+" + shortQuantity(BigDecimal(r.amount)), alert = !r.verified)
+}
+@Composable private fun Activity(state: PortfolioState, s: Strings, modifier: Modifier, onSources: () -> Unit, onReceipt: (Receipt) -> Unit, onOpen: (TransferRecord) -> Unit) {
     var chain by rememberSaveable { mutableStateOf<String?>(null) }
-    val rows = state.transfers.filter { chain == null || it.chain.name == chain }
+    var kind by rememberSaveable { mutableStateOf("all") }
+    var unverified by rememberSaveable { mutableStateOf(false) }
+    val sent = if (kind == "received") emptyList() else state.transfers.filter { chain == null || it.chain.name == chain }
+    val accounts = state.accounts.filter { chain == null || it.chain.name == chain }
+    val logs = accounts.mapNotNull { state.receipts[it.id] }
+    val (known, unknown) = (if (kind == "sent") emptyList() else logs.flatMap { it.rows }).partition { it.verified }
+    val rows = (sent.map { it.createdAt to it as Any } + (if (unverified) known + unknown else known).map { it.at to it as Any }).sortedByDescending { it.first }.map { it.second }
     LazyColumn(modifier, contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp)) {
+        item { SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
+            val kinds = listOf("all" to "all", "received" to "received", "sent" to "sent")
+            kinds.forEachIndexed { i, (id, label) -> SegmentedButton(selected = kind == id, onClick = { kind = id }, shape = SegmentedButtonDefaults.itemShape(i, kinds.size), modifier = Modifier.heightIn(min = 48.dp)) { Text(s[label]) } }
+        } }
         item { ChainChips(chain, s) { chain = it } }
-        if (rows.isEmpty()) item { Text(s["activityEmpty"], Modifier.padding(vertical = 24.dp)) }
-        items(rows, key = { it.txid }) { r -> TransferRow(r, s, state.preferences.privacy) { onOpen(r) } }
-        item { Text(s["activityHint"], Modifier.padding(vertical = 16.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        if (kind != "sent") {
+            // A failed query must never read as "nothing was received".
+            val failed = accounts.mapNotNull { a -> state.receipts[a.id]?.error?.let { a.chain to it } }.distinct()
+            if (failed.any { it.second == RECEIPT_KEY_NEEDED }) item { Surface(onClick = onSources, color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(12.dp), modifier = Modifier.padding(vertical = 8.dp)) {
+                Row(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) { Icon(Icons.Outlined.Key, null, tint = LocalLensColors.current.warning); Column { Text(s["receiptKeyNeeded"]); Text(s["receiptKeyOpen"], color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge) } }
+            } }
+            val errors = failed.filter { it.second != RECEIPT_KEY_NEEDED }
+            if (errors.isNotEmpty()) item { Box(Modifier.padding(vertical = 8.dp)) { Notice(s["receiptError"] + errors.map { it.first.title }.distinct().joinToString("、") + "\n" + errors.map { s.explain(it.second) }.distinct().joinToString("\n"), Icons.Outlined.CloudOff) } }
+        }
+        if (rows.isEmpty()) item { Text(s[when { kind != "sent" && (state.receiptsBusy || accounts.any { state.receipts[it.id] == null }) -> "receiptLoading"; kind == "received" -> "receiptEmpty"; else -> "activityEmpty" }], Modifier.padding(vertical = 24.dp)) }
+        items(rows, key = { if (it is Receipt) it.id else (it as TransferRecord).txid }) { r -> if (r is Receipt) ReceiptRow(r, state, s) { onReceipt(r) } else if (r is TransferRecord) TransferRow(r, s, state.preferences.privacy) { onOpen(r) } }
+        if (unknown.isNotEmpty()) item { TextButton(onClick = { unverified = !unverified }, modifier = Modifier.heightIn(min = 48.dp)) { Text(s[if (unverified) "unverifiedHide" else "unverifiedShow"].format(unknown.size)) } }
+        if (kind != "sent" && logs.any { it.more }) item { Text(s["receiptMore"], Modifier.padding(top = 12.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        item { Text(s[if (kind == "received") "receiptHint" else if (kind == "sent") "sentHint" else "activityHint"], Modifier.padding(vertical = 16.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+    }
+}
+@Composable private fun ReceiptDetail(r: Receipt, state: PortfolioState, s: Strings, onClose: () -> Unit) {
+    val clipboard = LocalClipboardManager.current; val uri = LocalUriHandler.current; var copied by remember { mutableStateOf(false) }
+    TransferWindow(s["received"] + " " + r.symbol, s, false, onClose) {
+        Column { Text(if (state.preferences.privacy) "••••" else "+${r.amount} ${r.symbol}", style = MaterialTheme.typography.headlineSmall); Text(s["shortCONFIRMED"], color = LocalLensColors.current.success) }
+        if (!r.verified) Notice(s["unverifiedHint"], Icons.Outlined.WarningAmber)
+        Column { DetailLine(s["receivedAt"], receivedAt(r.at)); DetailLine(s["network"], r.chain.title + " · Mainnet"); DetailLine(s["accounts"], state.accounts.find { it.id == r.accountId }?.name.orEmpty()) }
+        Text(s["sender"], style = MaterialTheme.typography.labelLarge)
+        if (r.sender == null) Text(s["senderUnknown"]) else {
+            state.accounts.find { it.chain == r.chain && it.address == r.sender }?.let { Text(s["senderOwn"] + it.name) }
+            Text(r.sender, fontFamily = FontFamily.Monospace)
+            // Look-alike addresses are planted in histories so that people copy them.
+            Text(s["senderWarning"], style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        r.contract?.let { Advanced(s) { Text(s["contract"], style = MaterialTheme.typography.labelLarge); Text(it, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) } }
+        Text(s["txId"], style = MaterialTheme.typography.labelLarge); Text(r.txid, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            OutlinedButton(onClick = { clipboard.setText(AnnotatedString(r.txid)); copied = true }, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) { Text(s[if (copied) "copied" else "copyTxid"]) }
+            OutlinedButton(onClick = { runCatching { uri.openUri(explorerUrl(r.chain, r.txid)) } }, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) { Text(s["openExplorer"]) }
+        }
     }
 }
 @Composable private fun TransferDetail(r: TransferRecord, s: Strings, privacy: Boolean, onClose: () -> Unit) {
     val clipboard = LocalClipboardManager.current; val uri = LocalUriHandler.current; var copied by remember { mutableStateOf(false) }
     TransferWindow(s["send"] + " " + r.symbol, s, false, onClose) {
-        Column { Text(if (privacy) "••••" else "−${r.amount} ${r.symbol}", style = MaterialTheme.typography.headlineSmall); Text(s["tx" + r.status.name], color = if (r.status == TransferStatus.FAILED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary) }
+        Column { Text(if (privacy) "••••" else "−${r.amount} ${r.symbol}", style = MaterialTheme.typography.headlineSmall); Text(s["tx" + r.status.name], color = when (r.status) { TransferStatus.FAILED -> MaterialTheme.colorScheme.error; TransferStatus.CONFIRMED -> LocalLensColors.current.success; else -> LocalLensColors.current.warning }) }
         if (r.status in unresolved) Notice(s["doNotResend"], Icons.Outlined.HourglassTop)
         r.error?.let { Text(s.explain(it), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
         Column { DetailLine(s["sentAt"], timestamp(r.createdAt)); DetailLine(s["network"], r.chain.title + " · Mainnet") }
@@ -338,7 +453,8 @@ private fun assetValue(asset: Asset, state: PortfolioState): String? {
         }
     }
 }
-internal fun explorerUrl(r: TransferRecord) = when (r.chain) { Chain.BTC -> "https://mempool.space/tx/"; Chain.ETH -> "https://etherscan.io/tx/"; Chain.TRON -> "https://tronscan.org/#/transaction/"; Chain.ADA -> "https://cardanoscan.io/transaction/" } + r.txid
+internal fun explorerUrl(r: TransferRecord) = explorerUrl(r.chain, r.txid)
+internal fun explorerUrl(chain: Chain, txid: String) = when (chain) { Chain.BTC -> "https://mempool.space/tx/"; Chain.ETH -> "https://etherscan.io/tx/"; Chain.TRON -> "https://tronscan.org/#/transaction/"; Chain.ADA -> "https://cardanoscan.io/transaction/" } + txid
 
 @Composable private fun Accounts(state: PortfolioState, s: Strings, modifier: Modifier, onAdd: () -> Unit, onOpen: (Account) -> Unit) {
     LazyColumn(modifier, contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp)) {
@@ -427,6 +543,8 @@ internal fun explorerUrl(r: TransferRecord) = when (r.chain) { Chain.BTC -> "htt
             Section(s["appearance"]) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { listOf("zh-TW" to "繁體中文", "zh-CN" to "简体中文", "en" to "English").forEach { (code, label) -> FilterChip(selected = p.language == code, onClick = { onChange(p.copy(language = code)) }, label = { Text(label) }) } }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { listOf("system", "light", "dark").forEach { mode -> FilterChip(selected = p.theme == mode, onClick = { onChange(p.copy(theme = mode)) }, label = { Text(s[mode]) }) } }
+                Text(s["moveColors"], style = MaterialTheme.typography.labelLarge)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { listOf(true, false).forEach { redUp -> FilterChip(selected = p.redUp == redUp, onClick = { onChange(p.copy(redUp = redUp)) }, label = { Text(s[if (redUp) "redUp" else "greenUp"]) }) } }
             }
         }
         item {
@@ -521,10 +639,11 @@ fun demoState(): PortfolioState {
     val amounts = listOf("0.125", "1.84", "2400", "850")
     val prices = listOf("62000", "2400", "0.15", "0.36")
     val snapshots = accounts.mapIndexed { i, a -> a.id to AccountSnapshot(listOf(Asset("${a.id}:native", a.id, a.chain, a.chain.symbol, a.chain.title, BigDecimal(amounts[i]), quote = Quote(BigDecimal(prices[i]), QuoteState.LIVE, now))), at = now) }.toMap()
-    return PortfolioState(accounts, snapshots, updatedAt = now)
+    val opens = mapOf("BTC" to "61000", "ETH" to "2440", "TRX" to "0.148", "ADA" to "0.36").mapValues { DayOpen(BigDecimal(it.value), now) }
+    return PortfolioState(accounts, snapshots, updatedAt = now, dayOpens = opens)
 }
 @Preview(showBackground = true, widthDp = 390, heightDp = 844)
 @Composable
 private fun PortfolioPreview() {
-    LensTheme("dark") { Home(demoState(), Strings("zh-TW"), true, Modifier.fillMaxWidth(), {}, {}, {}, {}, {}, {}) }
+    LensTheme("dark") { Home(demoState(), Strings("zh-TW"), true, Modifier.fillMaxWidth(), {}, {}, {}, {}, {}, {}, {}) }
 }

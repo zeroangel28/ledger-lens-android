@@ -41,7 +41,7 @@ class EncryptedStore(context: Context) {
             val accounts = JSONArray(s.accounts.map { a -> JSONObject().put("id", a.id).put("name", a.name).put("chain", a.chain.name).put("path", a.path).put("key", a.publicKey).put("address", a.address).put("at", a.importedAt).put("receiveIndex", a.receiveIndex).put("watchOnly", a.watchOnly) })
             val p = s.preferences
             val prefs = JSONObject().put("language", p.language).put("theme", p.theme).put("zeroBalance", p.hideZeroBalance).put("zeroValue", p.hideZeroValue).put("hidden", p.revealHidden).put("privacy", p.privacy).put("gap", p.scanGap).put("max", p.scanMax).put("blockfrost", p.blockfrostKey).put("alchemy", p.alchemyKey).put("tronGrid", p.tronGridKey)
-                .put("currency", p.currency).put("countWatched", p.countWatched).put("appLock", p.appLock).put("lockGrace", p.lockGraceMinutes)
+                .put("currency", p.currency).put("countWatched", p.countWatched).put("appLock", p.appLock).put("lockGrace", p.lockGraceMinutes).put("redUp", p.redUp)
             val snapshots = JSONObject()
             s.snapshots.forEach { (id, snapshot) ->
                 val assets = JSONArray(snapshot.assets.map { a ->
@@ -56,6 +56,8 @@ class EncryptedStore(context: Context) {
             val transfers = JSONArray(s.transfers.map { t -> JSONObject().put("txid", t.txid).put("accountId", t.accountId).put("chain", t.chain.name).put("symbol", t.symbol).put("recipient", t.recipient).put("amount", t.amount).put("status", t.status.name).put("createdAt", t.createdAt).put("balanceUpdateAttempted", t.balanceUpdateAttempted).put("error", t.error) })
             return JSONObject().put("schema", 1).put("accounts", accounts).put("preferences", prefs).put("snapshots", snapshots).put("updated", s.updatedAt).put("spotMarkets", markets).put("transfers", transfers).put("watchlist", JSONArray(s.watchlist.map { it.name }))
                 .put("tokenMeta", JSONObject().apply { s.tokenMeta.forEach { (id, m) -> put(id, JSONObject().put("symbol", m.symbol).put("name", m.name).put("decimals", m.decimals)) } })
+                .put("receipts", JSONObject().apply { s.receipts.forEach { (id, log) -> put(id, JSONObject().put("at", log.at).put("attemptedAt", log.attemptedAt).put("error", log.error).put("more", log.more)
+                    .put("rows", JSONArray(log.rows.map { r -> JSONObject().put("txid", r.txid).put("chain", r.chain.name).put("symbol", r.symbol).put("amount", r.amount).put("at", r.at).put("sender", r.sender).put("contract", r.contract) }))) } })
                 .apply { s.twdRate?.let { put("twdRate", JSONObject().put("price", it.price.toPlainString()).put("at", it.at)) } }
         }
         fun decode(root: JSONObject): PortfolioState {
@@ -63,7 +65,7 @@ class EncryptedStore(context: Context) {
             val accounts = root.getJSONArray("accounts").let { rows -> (0 until rows.length()).map { rows.getJSONObject(it).let { a -> Account(a.getString("id"), a.getString("name"), Chain.valueOf(a.getString("chain")), a.getString("path"), a.getString("key"), a.getString("address"), a.getLong("at"), a.optInt("receiveIndex", 0).also { require(it in 0..MAX_RECEIVE_INDEX) }, a.optBoolean("watchOnly")) } } }
             val p = root.getJSONObject("preferences")
             val preferences = Preferences(p.optString("language", "zh-TW"), p.optString("theme", "system"), p.optBoolean("zeroBalance"), p.optBoolean("zeroValue"), p.optBoolean("hidden"), p.optBoolean("privacy"), p.optInt("gap", 20).coerceIn(5, 100), p.optInt("max", 200).coerceIn(20, 1000), p.optString("blockfrost"), p.optString("alchemy"), p.optString("tronGrid"),
-                p.optString("currency", "USDT").takeIf { it == "TWD" } ?: "USDT", p.optBoolean("countWatched"), p.optBoolean("appLock", true), p.optInt("lockGrace", 5).takeIf { it in LOCK_GRACE_MINUTES } ?: 5)
+                p.optString("currency", "USDT").takeIf { it == "TWD" } ?: "USDT", p.optBoolean("countWatched"), p.optBoolean("appLock", true), p.optInt("lockGrace", 5).takeIf { it in LOCK_GRACE_MINUTES } ?: 5, p.optBoolean("redUp", true))
             val snapshots = root.getJSONObject("snapshots").let { all -> all.keys().asSequence().associateWith { id ->
                 val snapshot = all.getJSONObject(id); val rows = snapshot.getJSONArray("assets")
                 val assets = (0 until rows.length()).map { rows.getJSONObject(it).let { a ->
@@ -82,9 +84,16 @@ class EncryptedStore(context: Context) {
                 val names = (0 until rows.length()).map { rows.optString(it) }.toSet()
                 WatchCoin.entries.filter { it.name in names }.toSet()
             }.orEmpty()
+            // Receipts can be downloaded again, so a damaged log must not lock the whole portfolio.
+            val receipts = runCatching { root.optJSONObject("receipts")?.let { all -> all.keys().asSequence().associateWith { id ->
+                val log = all.getJSONObject(id); val rows = log.getJSONArray("rows")
+                ReceiptLog((0 until rows.length()).map { rows.getJSONObject(it).let { r ->
+                    Receipt(r.getString("txid"), id, Chain.valueOf(r.getString("chain")), r.getString("symbol"), BigDecimal(r.getString("amount")).toPlainString(), r.getLong("at"), r.optString("sender").takeIf { it.isNotEmpty() }, r.optString("contract").takeIf { it.isNotEmpty() })
+                } }, log.getLong("at"), log.getLong("attemptedAt"), log.optString("error").takeIf { it.isNotEmpty() }, log.optBoolean("more"))
+            } } }.getOrNull().orEmpty()
             return PortfolioState(accounts, snapshots, preferences, updatedAt = if (root.isNull("updated")) null else root.getLong("updated"), spotMarkets = markets, transfers = transfers, watchlist = watchlist,
                 twdRate = root.optJSONObject("twdRate")?.let { Quote(BigDecimal(it.getString("price")), QuoteState.STALE, it.getLong("at")) },
-                tokenMeta = root.optJSONObject("tokenMeta")?.let { rows -> rows.keys().asSequence().associateWith { id -> rows.getJSONObject(id).let { TokenMeta(it.getString("symbol"), it.getString("name"), it.getInt("decimals")) } }.filterValues { it.decimals in 0..255 } }.orEmpty())
+                tokenMeta = root.optJSONObject("tokenMeta")?.let { rows -> rows.keys().asSequence().associateWith { id -> rows.getJSONObject(id).let { TokenMeta(it.getString("symbol"), it.getString("name"), it.getInt("decimals")) } }.filterValues { it.decimals in 0..255 } }.orEmpty(), receipts = receipts)
         }
     }
 }

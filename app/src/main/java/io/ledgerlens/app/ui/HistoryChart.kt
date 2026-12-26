@@ -48,7 +48,8 @@ private fun historyDate(day: Long) = LocalDate.ofEpochDay(day).format(DateTimeFo
     val percent = points.firstOrNull()?.value?.takeIf { it.signum() > 0 }?.let { change!!.multiply(BigDecimal(100)).divide(it, 2, RoundingMode.HALF_UP) }
     val lineColor = MaterialTheme.colorScheme.primary
     val gridColor = MaterialTheme.colorScheme.outlineVariant
-    Card(shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth()) {
+    // Same tone as the sheet around it; the default card tone hides the selected range chip in light mode.
+    Card(shape = RoundedCornerShape(24.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(s["historyTitle"], style = MaterialTheme.typography.titleLarge)
             Text(s["historyBasis"], style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

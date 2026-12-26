@@ -24,6 +24,8 @@ Kotlin / Jetpack Compose Android companion for **Ledger Flex**. Import public ke
 
 ## Changed in v0.9.0
 
+- Activity lists confirmed incoming payments on Bitcoin, TRON and Cardano next to transfers sent from the app; Ethereum receipts need an Alchemy key. Unverified tokens are folded away. Change, staking rewards, TRC-10 tokens and TRX sent from inside TRON contracts are not listed.
+- Home shows the 24-hour change of current holdings and the share of each asset. Settings → Display swaps the gain and loss colors.
 - Four tabs: Assets, Activity, Accounts, Settings. Send and Receive start from the home screen; assets are sorted by value; one button refreshes prices and balances.
 - Sending is split into recipient, amount and review. Transactions have their own tab with explorer links.
 - Settings are grouped into Security, Price alerts, Display, Data sources and Advanced.
