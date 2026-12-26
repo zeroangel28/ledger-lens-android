@@ -513,6 +513,11 @@ internal fun explorerUrl(chain: Chain, txid: String) = when (chain) { Chain.BTC 
             Button(onClick = onReceive, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) { Text(s["receive"]) }
             OutlinedButton(onClick = { clipboard.setText(AnnotatedString(a.address)); copied = true }, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) { Text(s[if (copied) "copied" else "copy"]) }
         }
+        DetailLine(s["balanceTime"], timestamp(snap?.at))
+        if (!a.watchOnly) Advanced(s) { Text(s["path"] + " · m/" + a.path, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) }
+        TextButton(onClick = { renaming = true }, modifier = primaryButton) { Text(s["rename"]) }
+        TextButton(onClick = { removing = true }, enabled = !state.busy, modifier = primaryButton) { Text(s["remove"], color = MaterialTheme.colorScheme.error) }
+        // Changes height while reading, so it stays below: above, it would move "remove" under a finger aiming at "rename".
         val stage = state.balanceWork[a.id]
         if (stage == BalanceStage.MAIN) LoadingLine(s["balanceLoading"]) else {
             snap?.error?.let { Notice(s["syncError"] + "\n" + s.explain(it), Icons.Outlined.CloudOff) }
@@ -521,10 +526,6 @@ internal fun explorerUrl(chain: Chain, txid: String) = when (chain) { Chain.BTC 
             else snap?.minor?.let { Notice(if (snap.tokensUnread) s.explain(it) else s["minorTokens"] + "\n" + s.explain(it), Icons.Outlined.Info) }
         }
         if (snap?.scanLimited == true) Notice(s["scanLimited"], Icons.Outlined.Info)
-        DetailLine(s["balanceTime"], timestamp(snap?.at))
-        if (!a.watchOnly) Advanced(s) { Text(s["path"] + " · m/" + a.path, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) }
-        TextButton(onClick = { renaming = true }, modifier = primaryButton) { Text(s["rename"]) }
-        TextButton(onClick = { removing = true }, enabled = !state.busy, modifier = primaryButton) { Text(s["remove"], color = MaterialTheme.colorScheme.error) }
     }
     if (renaming) { var name by remember { mutableStateOf(a.name) }
         AlertDialog(onDismissRequest = { renaming = false }, title = { Text(s["rename"]) }, text = { OutlinedTextField(name, { name = it.take(60) }, singleLine = true) },

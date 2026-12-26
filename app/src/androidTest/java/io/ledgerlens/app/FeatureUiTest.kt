@@ -319,4 +319,16 @@ class FeatureUiTest {
         compose.runOnIdle { shown = base.working(BalanceStage.MAIN, "e") }; compose.onNodeWithText("移除帳戶").performClick(); compose.runOnIdle { assertNull(removed) }
         compose.onAllNodesWithText("移除帳戶").onLast().performClick(); compose.runOnIdle { assertEquals("e", removed) }
     }
+    @Test fun accountButtonsStayInPlaceWhileTheStateChanges() {
+        val done = funded()
+        val states = mapOf("done" to done, "main" to done.working(BalanceStage.MAIN, "t"), "tokens" to done.working(BalanceStage.TOKENS, "t"), "error" to done.with("t") { it.copy(error = "Read timed out") },
+            "warning" to done.with("t") { it.copy(warning = "api.trongrid.io: HTTP 500") }, "unread" to done.with("t") { it.copy(minor = TOKENS_UNREAD, complete = false) }, "limited" to done.with("t") { it.copy(scanLimited = true) })
+        var shown by mutableStateOf(done)
+        compose.setContent { LensTheme("light") { LensApp(shown, emptyList(), null, {}, {}, {}, {}, {}, {}, {}, {}, {}) } }
+        compose.onNodeWithText("帳戶").performClick(); compose.onNodeWithText("TRON 1").performClick()
+        fun places() = listOf("改名", "移除帳戶").map { compose.onNodeWithText(it).assertIsDisplayed().getBoundsInRoot() }
+        val expected = places()
+        for ((name, state) in states) { compose.runOnIdle { shown = state }; assertEquals(name, expected, places()) }
+        compose.runOnIdle { shown = states.getValue("error") }; compose.onNodeWithText("連不上查詢服務", substring = true).performScrollTo().assertIsDisplayed()
+    }
 }
