@@ -164,7 +164,7 @@ class PortfolioViewModel(app: Application): AndroidViewModel(app) {
             mutableState.update { it.copy(priceBusy = true) }
             refreshTwdRate()
             val batch = prices.prices(assets, watch)
-            mutableState.update { s -> s.copy(snapshots = s.snapshots.mapValues { (_, snapshot) -> snapshot.copy(assets = snapshot.assets.map { a -> a.copy(quote = batch.quotes[a.id] ?: a.quote?.copy(state = QuoteState.STALE)) }) }, priceError = batch.error, updatedAt = System.currentTimeMillis(), spotMarkets = prices.cache,
+            mutableState.update { s -> s.withQuotes(batch, assets).copy(priceError = batch.error, spotMarkets = prices.cache,
                 watchQuotes = watch.mapNotNull { coin ->
                     val quote = batch.watchQuotes[coin] ?: s.watchQuotes[coin]?.copy(state = QuoteState.STALE)
                     quote?.let { coin to it }
@@ -293,40 +293,24 @@ class PortfolioViewModel(app: Application): AndroidViewModel(app) {
             // Prices start immediately; a slow address scan never holds them back.
             val firstPrices = async {
                 prices.prices(before.assets).also { batch ->
-                    mutableState.update { s -> s.copy(snapshots = s.snapshots.mapValues { (_, snapshot) -> snapshot.copy(assets = snapshot.assets.map { a -> a.copy(quote = batch.quotes[a.id] ?: a.quote?.copy(state = QuoteState.STALE)) }) }, priceError = batch.error) }
+                    mutableState.update { it.withQuotes(batch, before.assets).copy(priceError = batch.error) }
                 }
             }
             refreshByChain(targets) { account ->
                 val old = mutableState.value.snapshots[account.id]
                 val attemptedAt = System.currentTimeMillis()
                 val snapshot = refreshHoldingsSnapshot(account, old, attemptedAt) { withContext(Dispatchers.Default) { balances.fetch(it, before.preferences) } }
-                mutableState.update { state ->
-                    val current = state.snapshots[account.id]?.assets.orEmpty().associateBy { it.id }
-                    val assets = snapshot.assets.map { asset ->
-                        val latest = current[asset.id] ?: return@map asset
-                        asset.copy(hidden = latest.hidden, quote = latest.quote)
-                    }
-                    state.copy(snapshots = state.snapshots + (account.id to snapshot.copy(assets = assets)))
-                }
+                mutableState.update { it.withBalances(account, snapshot) }
             }
             val initial = firstPrices.await()
             val requestedIds = before.assets.map { it.id }.toSet()
             val newAssets = mutableState.value.assets.filter { it.id !in requestedIds }
             if (newAssets.isNotEmpty()) {
                 val discovered = prices.prices(newAssets)
-                mutableState.update { state ->
-                    val snapshots = state.snapshots.mapValues { (_, snapshot) ->
-                        snapshot.copy(assets = snapshot.assets.map { asset ->
-                            val quote = discovered.quotes[asset.id] ?: return@map asset
-                            if (asset.quote != null && asset.quote.at > quote.at) asset else asset.copy(quote = quote)
-                        })
-                    }
-                    val errors = listOfNotNull(initial.error, discovered.error)
-                    state.copy(snapshots = snapshots, priceError = errors.takeIf { it.isNotEmpty() }?.joinToString("\n"))
-                }
+                mutableState.update { it.withQuotes(discovered, newAssets).copy(priceError = listOfNotNull(initial.error, discovered.error).takeIf { e -> e.isNotEmpty() }?.joinToString("\n")) }
             }
         }
-        mutableState.update { it.copy(spotMarkets = prices.cache, tokenMeta = balances.tokenCache, updatedAt = System.currentTimeMillis()) }
+        mutableState.update { it.copy(spotMarkets = prices.cache, tokenMeta = balances.tokenCache) }
         persist()
     }
     fun updatePreferences(p: Preferences) {

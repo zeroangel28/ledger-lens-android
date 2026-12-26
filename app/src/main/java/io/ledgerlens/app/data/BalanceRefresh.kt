@@ -4,6 +4,7 @@ import io.ledgerlens.app.model.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import java.math.BigDecimal
 
 /** Share a single request queue per chain so slow BTC discovery cannot block ETH. */
 internal suspend fun refreshByChain(accounts: List<Account>, refresh: suspend (Account) -> Unit) = coroutineScope {
@@ -12,6 +13,24 @@ internal suspend fun refreshByChain(accounts: List<Account>, refresh: suspend (A
             for (account in group) refresh(account)
         }
     }
+}
+
+/** Touches only what was [asked]: rows added while prices loaded were never part of that query. */
+fun PortfolioState.withQuotes(batch: PriceBatch, asked: List<Asset>, now: Long = System.currentTimeMillis()): PortfolioState {
+    val ids = asked.map { it.id }.toSet()
+    return copy(updatedAt = if (batch.live) now else updatedAt, snapshots = snapshots.mapValues { (_, snapshot) ->
+        snapshot.copy(assets = snapshot.assets.map { a -> if (a.id in ids) a.copy(quote = batch.quotes[a.id] ?: a.quote?.copy(state = QuoteState.STALE)) else a })
+    })
+}
+
+/** Prices and hidden choices may change while a balance loads, so the latest ones win. A removed account stays removed. */
+fun PortfolioState.withBalances(account: Account, fresh: AccountSnapshot, now: Long = System.currentTimeMillis()): PortfolioState {
+    if (accounts.none { it.id == account.id }) return this
+    val old = snapshots[account.id]; val quotes = old?.assets.orEmpty().associate { it.id to it.quote }
+    val merged = mergeSnapshot(fresh, old)
+    return copy(snapshots = snapshots + (account.id to merged.copy(assets = merged.assets.map { a ->
+        a.copy(quote = quotes[a.id] ?: if (PriceMapping.symbol(a) == null) Quote(BigDecimal.ZERO, QuoteState.MISSING, now) else null)
+    })))
 }
 
 /** Every explicit refresh attempts the provider, including Cardano and previous failures. */

@@ -37,11 +37,13 @@ object PriceMapping {
         return contracts["${chain.name}:$identity"]
     }
 }
+/** [live] is true when Binance answered for at least one symbol. The fixed USDT price and remembered listings do not count. */
 data class PriceBatch(
     val quotes: Map<String, Quote>,
     val error: String? = null,
     val watchQuotes: Map<WatchCoin, Quote> = emptyMap(),
-    val watchError: String? = null
+    val watchError: String? = null,
+    val live: Boolean = false
 )
 
 class BinancePrices(private val http: Http, cached: Map<String, SpotMarket> = emptyMap(), private val clock: () -> Long = System::currentTimeMillis) {
@@ -116,6 +118,7 @@ class BinancePrices(private val http: Http, cached: Map<String, SpotMarket> = em
         val watchSymbols = watch.map { it.name }.toSet()
         val requested = (watchSymbols + walletSymbols) - "USDT"
         val live = mutableListOf<String>()
+        var answered = false
         for (symbol in requested) {
             val pair = symbol + "USDT"
             try {
@@ -131,6 +134,7 @@ class BinancePrices(private val http: Http, cached: Map<String, SpotMarket> = em
                         if (e.status == 400 && e.apiCode == -1121) false else throw e
                     }
                     listings[pair] = SpotMarket(result, now)
+                    if (!result) answered = true
                     result
                 }
                 if (tradable) live += symbol else bySymbol[symbol] = Quote(BigDecimal.ZERO, QuoteState.MISSING, now)
@@ -151,6 +155,7 @@ class BinancePrices(private val http: Http, cached: Map<String, SpotMarket> = em
                     check(pair in pairs && seen.add(pair)) { "Binance returned an unexpected price pair" }
                     val price = BigDecimal(row.getString("price")); require(price.signum() > 0)
                     bySymbol[pair.removeSuffix("USDT")] = Quote(price, QuoteState.LIVE, receivedAt)
+                    answered = true
                 }
                 report(pairs.filterNot { it in seen }, "Binance did not return a quote")
             } catch (e: CancellationException) { throw e }
@@ -162,6 +167,7 @@ class BinancePrices(private val http: Http, cached: Map<String, SpotMarket> = em
                     val symbol = symbols.single()
                     listings[symbol + "USDT"] = SpotMarket(false, clock())
                     bySymbol[symbol] = Quote(BigDecimal.ZERO, QuoteState.MISSING, clock())
+                    answered = true
                 } else report(pairs, e.message ?: "Price query failed")
             } catch (e: Exception) { report(pairs, e.message ?: "Price query failed") }
         }
@@ -182,6 +188,6 @@ class BinancePrices(private val http: Http, cached: Map<String, SpotMarket> = em
         }.toMap()
         fun errorsFor(symbols: Set<String>) =
             errors.filterKeys { it in symbols }.values.takeIf { it.isNotEmpty() }?.joinToString("\n")
-        PriceBatch(quotes, errorsFor(walletSymbols), watchQuotes, errorsFor(watchSymbols))
+        PriceBatch(quotes, errorsFor(walletSymbols), watchQuotes, errorsFor(watchSymbols), answered)
     }
 }

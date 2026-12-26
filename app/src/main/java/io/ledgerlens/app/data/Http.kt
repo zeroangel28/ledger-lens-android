@@ -32,6 +32,16 @@ open class Http(private val client: OkHttpClient = OkHttpClient.Builder().connec
             nextTronAt = System.nanoTime() + (if (keyed) 250L else 600L) * 1_000_000
         }
     }
+    /** The queue can outlast a pause another request was given, so the pause is checked again when the turn comes. */
+    private suspend fun awaitTurn(host: String, keyed: Boolean) {
+        while (true) {
+            val wait = (cooldowns[host] ?: 0) - System.currentTimeMillis()
+            if (wait > 5_000) throw ApiException(host, 429, retryAfterSeconds = (wait + 999) / 1000)
+            if (wait > 0) delay(wait)
+            pace(host, keyed)
+            if ((cooldowns[host] ?: 0) <= System.currentTimeMillis()) return
+        }
+    }
     open suspend fun get(url: String, headers: Map<String,String> = emptyMap()) = request(url, null, headers)
     open suspend fun post(url: String, body: String, headers: Map<String,String> = emptyMap()) = request(url, body, headers)
     /** Submission is attempted once. A timeout is an unknown result, never an automatic second transfer. */
@@ -56,10 +66,7 @@ open class Http(private val client: OkHttpClient = OkHttpClient.Builder().connec
         val request = builder.build()
         val host = request.url.host
         repeat(3) { attempt ->
-            val wait = (cooldowns[host] ?: 0) - System.currentTimeMillis()
-            if (wait > 5_000) throw ApiException(host, 429, retryAfterSeconds = (wait + 999) / 1000)
-            if (wait > 0) delay(wait)
-            pace(host, "TRON-PRO-API-KEY" in headers)
+            awaitTurn(host, "TRON-PRO-API-KEY" in headers)
             var failure: ApiException? = null
             client.newCall(request).execute().use { response ->
                 val payload = response.body ?: error("$host: empty API response")
