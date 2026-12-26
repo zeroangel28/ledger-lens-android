@@ -42,6 +42,10 @@ class FeatureTests {
         assertEquals("<0.000001", io.ledgerlens.app.ui.shortQuantity(BigDecimal("0.000000000000000001"))); assertEquals("0", io.ledgerlens.app.ui.shortQuantity(BigDecimal("0E-18")))
         assertEquals("1.123456", io.ledgerlens.app.ui.shortQuantity(BigDecimal("1.123456789"))); assertEquals("2400", io.ledgerlens.app.ui.shortQuantity(BigDecimal("2400")))
     }
+    @Test fun referenceRatesStayShort() {
+        assertEquals("12,338.58", io.ledgerlens.app.ui.shortRate(BigDecimal("12338.57707509881"))); assertEquals("3.45", io.ledgerlens.app.ui.shortRate(BigDecimal("3.448745910577972")))
+        assertEquals("0.291", io.ledgerlens.app.ui.shortRate(BigDecimal("0.2908091123330715")))
+    }
     @Test fun lockHonoursGracePeriodAndClockProblems() {
         assertFalse(shouldLock(false, 0, 999_999_999, 0)); assertFalse(shouldLock(true, null, 5, 0))
         assertTrue(shouldLock(true, 100, 100, 0)); assertFalse(shouldLock(true, 0, 299_999, 5)); assertTrue(shouldLock(true, 0, 300_000, 5)); assertTrue(shouldLock(true, 500, 100, 5))

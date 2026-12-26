@@ -60,6 +60,8 @@ internal fun shortQuantity(n: BigDecimal): String {
     val cut = n.setScale(minOf(6, maxOf(0, n.scale())), RoundingMode.DOWN)
     return if (cut.signum() == 0 && n.signum() > 0) "<0.000001" else quantity(cut)
 }
+/** Two decimals are enough for a reference rate; only rates below 1 keep significant digits. */
+internal fun shortRate(n: BigDecimal): String = if (n >= BigDecimal.ONE) money(n) else n.round(java.math.MathContext(3)).stripTrailingZeros().toPlainString()
 private fun timestamp(at: Long?) = if (at == null || at == 0L) "—" else SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(Date(at))
 private val primaryButton = Modifier.fillMaxWidth().heightIn(min = 52.dp)
 private const val HOME = 5
@@ -247,7 +249,7 @@ private fun assetValue(asset: Asset, state: PortfolioState): String? {
         if (!preview) item {
             Column(Modifier.padding(top = 24.dp, bottom = 16.dp)) {
                 Text(s["referenceRates"], style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                RateLine(state, s, WatchCoin.ADA, WatchCoin.NIGHT); RateLine(state, s, WatchCoin.ADA, WatchCoin.ETH)
+                RateLine(state, s, WatchCoin.ADA, WatchCoin.NIGHT); RateLine(state, s, WatchCoin.ETH, WatchCoin.ADA)
                 Text(s["referenceRateBasis"], Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
@@ -255,7 +257,7 @@ private fun assetValue(asset: Asset, state: PortfolioState): String? {
 }
 @Composable private fun RateLine(state: PortfolioState, s: Strings, base: WatchCoin, counter: WatchCoin) {
     val rate = referenceRate(state.watchQuotes, base, counter)
-    DetailLine("1 ${base.label}", rate?.let { it.quotePerBase.round(java.math.MathContext(5)).stripTrailingZeros().toPlainString() + " " + counter.label } ?: s["referenceRateUnavailable"])
+    DetailLine("1 ${base.label}", rate?.let { shortRate(it.quotePerBase) + " " + counter.label } ?: s["referenceRateUnavailable"])
 }
 @Composable private fun Total(state: PortfolioState, s: Strings, preview: Boolean, onHistory: () -> Unit) {
     val privacy = state.preferences.privacy; val twd = state.preferences.currency == "TWD"; val rate = state.twdRate
