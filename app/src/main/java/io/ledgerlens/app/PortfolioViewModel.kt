@@ -29,7 +29,7 @@ class PortfolioViewModel(app: Application): AndroidViewModel(app) {
     private val store = EncryptedStore(app)
     private val http = Http()
     private var storageLocked = false
-    private val initial = try { store.load() } catch (e: Exception) { storageLocked = true; PortfolioState(message = "Encrypted portfolio cannot be opened. Data has not been overwritten.") }
+    private val initial = try { store.load().withNormalizedAddresses() } catch (e: Exception) { storageLocked = true; PortfolioState(message = "Encrypted portfolio cannot be opened. Data has not been overwritten.") }
     private val prices = BinancePrices(http, initial.spotMarkets)
     private val balances = ChainBalances(http, initial.knownTokens())
     private val mutableState = MutableStateFlow(initial)
@@ -267,7 +267,7 @@ class PortfolioViewModel(app: Application): AndroidViewModel(app) {
     private suspend fun addAccount(account: Account) {
         check(mutableState.value.accounts.none { !it.watchOnly && it.chain == account.chain && it.path == account.path && it.publicKey == account.publicKey }) { "Account already imported" }
         // Importing the real account supersedes a watched copy, otherwise its balance would be counted twice.
-        val replaced = mutableState.value.accounts.filter { it.watchOnly && it.chain == account.chain && it.address == account.address }.map { it.id }.toSet()
+        val replaced = mutableState.value.watchedCopies(account)
         balanceSync.cancel(replaced)
         mutableState.update { it.copy(accounts = it.accounts.filter { a -> a.id !in replaced } + account, receipts = it.receipts - replaced, snapshots = it.snapshots - replaced + (account.id to AccountSnapshot(listOf(nativePlaceholder(account)), at = 0, complete = false))) }
         persist()
@@ -282,8 +282,8 @@ class PortfolioViewModel(app: Application): AndroidViewModel(app) {
         val valid = try { engine.run("validate", JSONObject().put("chain", chain.name).put("address", address.trim())) }
             catch (e: CancellationException) { throw e }
             catch (e: Exception) { error(if (e.message?.contains("Offline transaction engine") == true) e.message!! else "Invalid watch address") }
-        val checked = JSONObject(valid).getString("address").let { if (chain == Chain.ETH) it.lowercase() else it }
-        val known = withContext(Dispatchers.Default) { mutableState.value.accounts.filter { it.chain == chain }.any { a -> a.address == checked || a.canRotateReceivingAddress && (0..a.receiveIndex).any { i -> a.receivingAddress(i).address == checked } } }
+        val checked = normalizeAddress(chain, JSONObject(valid).getString("address"))
+        val known = withContext(Dispatchers.Default) { mutableState.value.hasAddress(chain, checked) }
         check(!known) { "Account already imported" }
         val account = Account(java.util.UUID.randomUUID().toString(), name.trim().take(60).ifBlank { chain.title }, chain, "", "", checked, watchOnly = true)
         mutableState.update { it.copy(accounts = it.accounts + account, snapshots = it.snapshots + (account.id to AccountSnapshot(listOf(nativePlaceholder(account)), at = 0, complete = false))) }
