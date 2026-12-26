@@ -2,7 +2,7 @@
 
 Kotlin / Jetpack Compose Android companion for **Ledger Flex**. Import public keys over USB or Bluetooth, then view Bitcoin, Ethereum, TRON and Cardano mainnet holdings without keeping the device connected. Prices come exclusively from **Binance Spot**, denominated in USDT.
 
-**v0.4.1 strengthens background alert scheduling and removes the Cardano daily sync lock.** The portfolio chart offers 1W / 1M / 3M / 6M estimates. Opt-in one-hour price rise and fall notifications remain available. BTC/Cardano support new receiving addresses within an imported Ledger account. Supported sending assets: Native SegWit BTC, ETH, TRX, ADA, Ethereum USDT, TRON USDT and Cardano NIGHT. Private wallet keys and recovery phrases never leave Ledger. Physical Flex signing and address display over USB and BLE still need device validation; the supplied APK is a debug test build. This independent project is not affiliated with Ledger or Binance.
+**Current version: 0.10.0.** See the [changelog](CHANGELOG.md) (Traditional Chinese). The portfolio chart offers 1W / 1M / 3M / 6M estimates. Opt-in one-hour price rise and fall notifications remain available. BTC/Cardano support new receiving addresses within an imported Ledger account. Supported sending assets: Native SegWit BTC, ETH, TRX, ADA, Ethereum USDT, TRON USDT and Cardano NIGHT. Private wallet keys and recovery phrases never leave Ledger. Physical Flex signing and address display over USB and BLE still need device validation; the supplied APK is a debug test build. This independent project is not affiliated with Ledger or Binance.
 
 ## Features
 
@@ -12,7 +12,7 @@ Kotlin / Jetpack Compose Android companion for **Ledger Flex**. Import public ke
 - Hide zero quantities, zero values or individual assets; reveal manually hidden assets. Visibility filters never change the total.
 - Exact decimal arithmetic; tiny holdings are not hidden by display rounding.
 - Explicit balance/price timestamps, incomplete-data notices and retained last-known data on network failures.
-- Cardano has no per-day holdings sync lock. Each explicit **Refresh holdings** (Portfolio) or **Refresh assets** (Accounts) attempts balances again, including after failures; provider rate limits still apply. Price-only refreshes do not scan holdings. Preparing transfers and their first successful confirmation also refresh balances.
+- The refresh button on the Portfolio tab updates prices and balances on every chain and can be used again after failures; provider rate limits still apply. The 30-second price updates do not scan holdings. Accounts that have never received a balance are queried once when the app opens. Preparing transfers and their first successful confirmation also refresh balances.
 - Persistent 24-hour positive/negative Binance market cache; prices use batched requests every 30 seconds while foregrounded, plus manual refresh. Price updates remain independent of balance scans and transaction polling.
 - Opt-in rise and fall alerts for positive held, canonically mapped Binance Spot assets; default ±3%, selectable ±5%. Foreground checks use existing fresh quotes; optional WorkManager background checks run about every 15 minutes. Includes a labelled test notification and system-notification settings shortcut.
 - Historical estimate chart defaults to one month, with one week, three months and six months available. Uses fixed current quantities (including hidden holdings) times historical prices, missing prices valued at 0, date selection, accessible previous/next controls and a daily data table. This is an estimate, not actual historical holdings or investment profit/loss.
@@ -21,6 +21,13 @@ Kotlin / Jetpack Compose Android companion for **Ledger Flex**. Import public ke
 - Asset rows show their Binance Spot unit price. Unavailable balances/quotes display as unknown rather than zero; partial totals are labelled.
 - Android Keystore AES-GCM encryption for public keys, cached holdings and API credentials; app backup disabled.
 - Clearly marked, offline demo mode for previewing the interface.
+
+## Changed in v0.10.0
+
+- TRON balances arrive in two steps: TRX, USDT and staked TRX first, then the names of other tokens in the background. An unfinished list is always labelled, and unread tokens are never shown as 0. TronGrid queries are spaced 0.6 s apart without a key and 0.25 s with one, so the first full reading of an address with hundreds of tokens can still take over ten minutes. Known names are kept, which makes later updates much faster.
+- Updating balances no longer locks the app: you can connect Ledger, import, verify or remove accounts meanwhile. Only one Ledger operation runs at a time. Sending stays disabled until every balance update has finished, as before.
+- Activity names the chains being queried, the time of the last check and the reason for a failure. Its refresh button covers the selected category only.
+- Amounts and unit prices use thousands separators.
 
 ## Changed in v0.9.0
 
@@ -57,7 +64,7 @@ The default scan/validation cap is 200 addresses per branch. Bitcoin stops after
 
 Open **Accounts → Receive → Generate new receiving address** for Bitcoin or Cardano. The public account key derives `account/0/index`; the original account identity and signing path stay intact. The chosen index is encrypted and saved before its address is displayed. QR, copy, share and Ledger verification use the selected historical or latest address.
 
-Bitcoin checks confirmed and pending transaction history, skipping used candidate addresses; internet is required for generation. Provider failures stop generation. Cardano derives its next payment address offline with the original stake credential, without a holdings query or additional API calls; it does not promise the next index is unused in another wallet. Routine Cardano holdings remain daily.
+Bitcoin checks confirmed and pending transaction history, skipping used candidate addresses; internet is required for generation. Provider failures stop generation. Cardano derives its next payment address offline with the original stake credential, without a holdings query or additional API calls; it does not promise the next index is unused in another wallet.
 
 Generation stops at the configured unused-address gap or index 899. Use existing addresses until holdings discovery finds activity, rather than generating an unbounded unused sequence. Receive/change discovery and transfer UTXO selection include every issued receiving address, even beyond an earlier empty gap; the discovery cap expands as needed up to 1,000. Other wallets may need a larger gap setting to restore addresses, especially after app data is lost. App backup remains disabled.
 
@@ -98,7 +105,7 @@ Requirements: Android Studio, JDK 17, Android SDK 35; phone Android 8.0/API 26 o
 3. Install `app/build/outputs/apk/debug/app-debug.apk` on your phone.
 4. Unlock Flex, install/open the selected chain's Ledger app, then choose **Connect Ledger**. Grant Android USB or Bluetooth permission when requested.
 5. Choose a chain and account index, import the public key and confirm on the device. Repeat for additional chains/accounts. Cardano app major versions 7 and 8 are supported; unsupported versions fail explicitly.
-6. Add provider keys if needed (especially TronGrid), save Settings, then refresh holdings in **Accounts**. **Portfolio** refreshes prices. Disconnecting Ledger does not prevent viewing or public chain queries.
+6. Add provider keys if needed (especially TronGrid), save Settings, then tap refresh on the **Portfolio** tab to update prices and balances. Disconnecting Ledger does not prevent viewing or public chain queries.
 7. Tap an asset for **Receive** or a supported asset for **Send**. Check the full address, amount, fee and total on the phone, then on Ledger. Broadcast acceptance is pending; success requires the first chain confirmation. NIGHT's attached minimum ADA is displayed separately from fees and is received by the recipient.
 
 Account index starts at 0. Ethereum/TRON use the Ledger Live account path above, not every historical derivation convention. The app must never ask for a seed or private key.
