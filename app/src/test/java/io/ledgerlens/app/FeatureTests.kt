@@ -42,6 +42,11 @@ class FeatureTests {
         assertEquals("<0.000001", io.ledgerlens.app.ui.shortQuantity(BigDecimal("0.000000000000000001"))); assertEquals("0", io.ledgerlens.app.ui.shortQuantity(BigDecimal("0E-18")))
         assertEquals("1.123456", io.ledgerlens.app.ui.shortQuantity(BigDecimal("1.123456789"))); assertEquals("2400", io.ledgerlens.app.ui.shortQuantity(BigDecimal("2400")))
     }
+    @Test fun onlyTheWholePartIsGroupedAndOtherTextIsUntouched() {
+        val cases = mapOf("62000" to "62,000", "6574.060561" to "6,574.060561", "-1234567.0001234" to "-1,234,567.0001234", "+1000" to "+1,000", "−2400" to "−2,400", "200000.000000" to "200,000.000000",
+            "999" to "999", "0.2863" to "0.2863", "<0.000001" to "<0.000001", "1E+5" to "1E+5", "62,000" to "62,000", "餘額尚未取得" to "餘額尚未取得", "" to "")
+        for ((plain, shown) in cases) assertEquals(shown, io.ledgerlens.app.ui.groupDigits(plain))
+    }
     @Test fun referenceRatesStayShort() {
         assertEquals("12,338.58", io.ledgerlens.app.ui.shortRate(BigDecimal("12338.57707509881"))); assertEquals("3.45", io.ledgerlens.app.ui.shortRate(BigDecimal("3.448745910577972")))
         assertEquals("0.291", io.ledgerlens.app.ui.shortRate(BigDecimal("0.2908091123330715")))

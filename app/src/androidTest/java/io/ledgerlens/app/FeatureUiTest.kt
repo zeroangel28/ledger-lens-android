@@ -106,6 +106,22 @@ class FeatureUiTest {
         compose.runOnIdle { assertEquals(listOf(false, true), asked) }
         scrollTo("前往資料來源設定").performClick(); compose.onNodeWithText("儲存並測試連線").assertExists()
     }
+    @Test fun largeAmountsHaveSeparatorsOnHomeDetailsAndActivity() {
+        val q = Quote(BigDecimal.ONE, QuoteState.LIVE, 1); val state = received().let { s -> s.copy(
+            snapshots = s.snapshots + ("t" to AccountSnapshot(listOf(Asset("t:$TRON_USDT", "t", Chain.TRON, "USDT", "Tether", BigDecimal("6574.060561"), TRON_USDT, 6, q)))),
+            transfers = listOf(TransferRecord(txid, "t", Chain.TRON, "USDT", "Recipient", "200000.000000", TransferStatus.CONFIRMED, 1)),
+            receipts = mapOf("t" to ReceiptLog(listOf(Receipt("3".repeat(64), "t", Chain.TRON, "USDT", "1234567.5", System.currentTimeMillis(), "TPayer", TRON_USDT)), 1, 1))) }
+        var shown by mutableStateOf(PortfolioState())
+        compose.setContent { LensTheme("light") { LensApp(shown, emptyList(), null, {}, {}, {}, {}, {}, {}, {}, {}, {}) } }
+        compose.onNodeWithText("預覽介面").performClick()
+        scrollTo("2,400 TRX").assertExists(); scrollTo("Bitcoin · 62,000 USDT").performClick()
+        compose.onNodeWithText("62,000").assertIsDisplayed(); compose.onNodeWithContentDescription("返回").performClick()
+        scrollTo("離開預覽").performClick(); compose.runOnIdle { shown = state }
+        scrollTo("6,574.060561 USDT").assertExists()
+        compose.onNodeWithText("活動").performClick(); compose.onNodeWithText("+1,234,567.5").performClick()
+        compose.onNodeWithText("+1,234,567.5 USDT").assertIsDisplayed(); compose.onNodeWithContentDescription("返回").performClick()
+        compose.onNodeWithText("−200,000.000000").performClick(); compose.onNodeWithText("−200,000.000000 USDT").assertIsDisplayed()
+    }
     @Test fun homeShowsDayChangeAndAllocationUnlessPrivate() {
         val now = System.currentTimeMillis(); val btc = Account("b", "BTC 1", Chain.BTC, Chain.BTC.path(0), "k", "DEMO"); val ada = Account("a", "ADA 1", Chain.ADA, Chain.ADA.path(0), "k", "DEMO")
         fun holding(a: Account, quantity: Int, price: String) = a.id to AccountSnapshot(listOf(nativePlaceholder(a).copy(quantity = BigDecimal(quantity), balanceKnown = true, quote = Quote(BigDecimal(price), QuoteState.LIVE, now))))

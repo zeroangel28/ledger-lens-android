@@ -57,11 +57,17 @@ import java.util.Locale
 
 private val grouped = java.text.DecimalFormat("#,##0.00", java.text.DecimalFormatSymbols(Locale.US)).apply { roundingMode = RoundingMode.HALF_UP }
 private fun money(n: BigDecimal): String = synchronized(grouped) { grouped.format(n) }
-private fun quantity(n: BigDecimal) = n.stripTrailingZeros().toPlainString()
+private val plainNumber = Regex("([+−-]?)([0-9]+)(\\.[0-9]+)?")
+/** Works on text, so the phone's language never changes the separators. Anything but a plain decimal is returned as it is. */
+internal fun groupDigits(plain: String): String {
+    val (sign, whole, fraction) = plainNumber.matchEntire(plain)?.destructured ?: return plain
+    return sign + whole.reversed().chunked(3).joinToString(",").reversed() + fraction
+}
+private fun quantity(n: BigDecimal) = groupDigits(n.stripTrailingZeros().toPlainString())
 /** Rows shorten long balances, but never make a tiny holding look like zero. */
 internal fun shortQuantity(n: BigDecimal): String {
     val cut = n.setScale(minOf(6, maxOf(0, n.scale())), RoundingMode.DOWN)
-    return if (cut.signum() == 0 && n.signum() > 0) "<0.000001" else quantity(cut)
+    return if (cut.signum() == 0 && n.signum() > 0) "<0.000001" else cut.stripTrailingZeros().toPlainString()
 }
 /** Two decimals are enough for a reference rate; only rates below 1 keep significant digits. */
 internal fun shortRate(n: BigDecimal): String = if (n >= BigDecimal.ONE) money(n) else n.round(java.math.MathContext(3)).stripTrailingZeros().toPlainString()
@@ -210,7 +216,8 @@ private fun inCurrency(value: BigDecimal, state: PortfolioState): String {
                 Text(if (note == null) AnnotatedString(subtitle) else AnnotatedString("$subtitle · ") + note, style = MaterialTheme.typography.bodySmall, color = if (alert) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (end == null) Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            else Column(horizontalAlignment = Alignment.End) {
+            // Long amounts wrap instead of squeezing out the name on the left.
+            else Column(Modifier.widthIn(max = 180.dp), horizontalAlignment = Alignment.End) {
                 Text(end, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.End)
                 endSub?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End) }
             }
@@ -232,7 +239,7 @@ private fun inCurrency(value: BigDecimal, state: PortfolioState): String {
     val price = when { privacy -> null; asset.quote == null || asset.quote.state == QuoteState.MISSING -> s["noPrice"]; else -> quantity(asset.quote.price) + " USDT" + if (asset.quote.state == QuoteState.STALE) " · " + s["stale"] else "" }
     val several = state.accounts.count { it.chain == asset.chain } > 1
     val subtitle = listOfNotNull(asset.chain.title, if (account?.watchOnly == true) s["watchTag"] else null, account?.name.takeIf { (several || account?.watchOnly == true) && it != asset.chain.title }, s["hidden"].takeIf { asset.hidden }, price).joinToString(" · ")
-    val amount = if (privacy) "••••" else if (!asset.balanceKnown) s["unknownBalance"] else shortQuantity(asset.quantity) + " " + asset.symbol
+    val amount = if (privacy) "••••" else if (!asset.balanceKnown) s["unknownBalance"] else groupDigits(shortQuantity(asset.quantity)) + " " + asset.symbol
     val value = assetValue(asset, state)
     val change = if (privacy) null else priceDayChange(asset, state.dayOpens)?.let { buildAnnotatedString { withStyle(SpanStyle(color = moveColor(it, state.preferences.redUp), fontWeight = FontWeight.Medium)) { append(signedPercent(it)) } } }
     ListRow(asset.symbol + stakingLabel(asset, s), subtitle, onClick, { Coin(asset.symbol, asset.chain) }, value ?: amount, amount.takeIf { value != null }, note = change)
@@ -381,10 +388,10 @@ private fun inCurrency(value: BigDecimal, state: PortfolioState): String {
 }
 
 @Composable private fun TransferRow(r: TransferRecord, s: Strings, privacy: Boolean, onClick: () -> Unit) =
-    ListRow(s["send"] + " " + r.symbol, s["short" + r.status.name] + " · " + timestamp(r.createdAt), onClick, { Coin(r.symbol, r.chain) }, if (privacy) "••••" else "−" + r.amount, alert = r.status == TransferStatus.FAILED || r.status == TransferStatus.UNKNOWN)
+    ListRow(s["send"] + " " + r.symbol, s["short" + r.status.name] + " · " + timestamp(r.createdAt), onClick, { Coin(r.symbol, r.chain) }, if (privacy) "••••" else "−" + groupDigits(r.amount), alert = r.status == TransferStatus.FAILED || r.status == TransferStatus.UNKNOWN)
 @Composable private fun ReceiptRow(r: Receipt, state: PortfolioState, s: Strings, onClick: () -> Unit) {
     val account = state.accounts.find { it.id == r.accountId }?.name?.takeIf { state.accounts.count { a -> a.chain == r.chain } > 1 }
-    ListRow(s["received"] + " " + r.symbol, listOfNotNull(s["unverified"].takeIf { !r.verified }, r.chain.title.takeIf { r.contract != null }, account, receivedAt(r.at)).joinToString(" · "), onClick, { if (r.verified) Coin(r.symbol, r.chain) else UnknownCoin() }, if (state.preferences.privacy) "••••" else "+" + shortQuantity(BigDecimal(r.amount)), alert = !r.verified)
+    ListRow(s["received"] + " " + r.symbol, listOfNotNull(s["unverified"].takeIf { !r.verified }, r.chain.title.takeIf { r.contract != null }, account, receivedAt(r.at)).joinToString(" · "), onClick, { if (r.verified) Coin(r.symbol, r.chain) else UnknownCoin() }, if (state.preferences.privacy) "••••" else "+" + groupDigits(shortQuantity(BigDecimal(r.amount))), alert = !r.verified)
 }
 @Composable private fun Activity(state: PortfolioState, s: Strings, modifier: Modifier, onSources: () -> Unit, onReceipt: (Receipt) -> Unit, onOpen: (TransferRecord) -> Unit) {
     var chain by rememberSaveable { mutableStateOf<String?>(null) }
@@ -420,7 +427,7 @@ private fun inCurrency(value: BigDecimal, state: PortfolioState): String {
 @Composable private fun ReceiptDetail(r: Receipt, state: PortfolioState, s: Strings, onClose: () -> Unit) {
     val clipboard = LocalClipboardManager.current; val uri = LocalUriHandler.current; var copied by remember { mutableStateOf(false) }
     TransferWindow(s["received"] + " " + r.symbol, s, false, onClose) {
-        Column { Text(if (state.preferences.privacy) "••••" else "+${r.amount} ${r.symbol}", style = MaterialTheme.typography.headlineSmall); Text(s["shortCONFIRMED"], color = LocalLensColors.current.success) }
+        Column { Text(if (state.preferences.privacy) "••••" else "+${groupDigits(r.amount)} ${r.symbol}", style = MaterialTheme.typography.headlineSmall); Text(s["shortCONFIRMED"], color = LocalLensColors.current.success) }
         if (!r.verified) Notice(s["unverifiedHint"], Icons.Outlined.WarningAmber)
         Column { DetailLine(s["receivedAt"], receivedAt(r.at)); DetailLine(s["network"], r.chain.title + " · Mainnet"); DetailLine(s["accounts"], state.accounts.find { it.id == r.accountId }?.name.orEmpty()) }
         Text(s["sender"], style = MaterialTheme.typography.labelLarge)
@@ -441,7 +448,7 @@ private fun inCurrency(value: BigDecimal, state: PortfolioState): String {
 @Composable private fun TransferDetail(r: TransferRecord, s: Strings, privacy: Boolean, onClose: () -> Unit) {
     val clipboard = LocalClipboardManager.current; val uri = LocalUriHandler.current; var copied by remember { mutableStateOf(false) }
     TransferWindow(s["send"] + " " + r.symbol, s, false, onClose) {
-        Column { Text(if (privacy) "••••" else "−${r.amount} ${r.symbol}", style = MaterialTheme.typography.headlineSmall); Text(s["tx" + r.status.name], color = when (r.status) { TransferStatus.FAILED -> MaterialTheme.colorScheme.error; TransferStatus.CONFIRMED -> LocalLensColors.current.success; else -> LocalLensColors.current.warning }) }
+        Column { Text(if (privacy) "••••" else "−${groupDigits(r.amount)} ${r.symbol}", style = MaterialTheme.typography.headlineSmall); Text(s["tx" + r.status.name], color = when (r.status) { TransferStatus.FAILED -> MaterialTheme.colorScheme.error; TransferStatus.CONFIRMED -> LocalLensColors.current.success; else -> LocalLensColors.current.warning }) }
         if (r.status in unresolved) Notice(s["doNotResend"], Icons.Outlined.HourglassTop)
         r.error?.let { Text(s.explain(it), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
         Column { DetailLine(s["sentAt"], timestamp(r.createdAt)); DetailLine(s["network"], r.chain.title + " · Mainnet") }
