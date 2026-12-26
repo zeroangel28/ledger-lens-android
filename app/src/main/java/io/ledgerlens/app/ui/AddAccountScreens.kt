@@ -41,7 +41,7 @@ private val big = Modifier.fillMaxWidth().heightIn(min = 52.dp)
 
 @Composable fun AddAccountScreen(s: Strings, busy: Boolean, onClose: () -> Unit, onLedger: () -> Unit, onWatch: (Chain, String, String, () -> Unit) -> Unit) {
     var page by rememberSaveable { mutableStateOf("choose") }
-    TransferWindow(s[when (page) { "watch" -> "addWatch"; "fresh" -> "addFresh"; else -> "addAccount" }], s, busy, { if (page == "choose") onClose() else page = "choose" }) {
+    TransferWindow(s[when (page) { "watch" -> "addWatch"; "fresh" -> "addFresh"; else -> "addAccount" }], s, false, { if (page == "choose") onClose() else page = "choose" }) {
         when (page) {
             "choose" -> Column {
                 Choice(s["addLedger"], s["addLedgerHint"], Icons.Outlined.Usb, !busy, onLedger)
@@ -67,7 +67,7 @@ private val big = Modifier.fillMaxWidth().heightIn(min = 52.dp)
     Button(onClick = { onAdd(chain, address, name) }, enabled = !busy && address.length > 20, modifier = big) { Text(s[if (busy) "updating" else "watchAdd"]) }
 }
 
-@Composable fun ImportWizardScreen(w: ImportWizard, accounts: List<Account>, busy: Boolean, devices: List<NearbyLedger>, s: Strings, actions: FeatureActions, onUsb: () -> Unit, onScan: () -> Unit, onBle: (String) -> Unit) {
+@Composable fun ImportWizardScreen(w: ImportWizard, accounts: List<Account>, busy: Boolean, devices: List<NearbyLedger>, s: Strings, actions: FeatureActions, onUsb: () -> Unit, onScan: () -> Unit, onBle: (String) -> Unit, work: Map<String, BalanceStage> = emptyMap()) {
     TransferWindow(s["addLedger"], s, false, actions.closeWizard) {
         LinearProgressIndicator(progress = { (w.step.ordinal + 1) / 4f }, modifier = Modifier.fillMaxWidth())
         when (w.step) {
@@ -117,11 +117,12 @@ private val big = Modifier.fillMaxWidth().heightIn(min = 52.dp)
                 TextButton(onClick = actions.skipChain, enabled = !w.working, modifier = big) { Text(s["wizSkip"]) }
             }
             WizardStep.DONE -> {
-                val added = accounts.filter { it.id in w.imported }
+                val added = accounts.filter { it.id in w.imported }; val main = added.any { work[it.id] == BalanceStage.MAIN }
+                val names = added.filter { work[it.id] == BalanceStage.TOKENS }.map { it.chain.title }.distinct()
                 Text(s[if (added.isEmpty()) "wizNone" else "wizDone"], style = MaterialTheme.typography.titleLarge)
-                if (added.isNotEmpty()) Text(s[if (busy) "wizFetching" else "wizFetched"], color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (added.isNotEmpty()) Text(when { main -> s["wizFetching"]; names.isNotEmpty() -> s["tokensLoading"] + names.joinToString("、"); else -> s["wizFetched"] }, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 added.forEach { a -> Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Outlined.Check, null, tint = LocalLensColors.current.success); Text(a.name, style = MaterialTheme.typography.titleMedium) } }
-                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                if (main) LinearProgressIndicator(Modifier.fillMaxWidth())
                 Button(onClick = actions.closeWizard, modifier = big) { Text(s["close"]) }
             }
         }

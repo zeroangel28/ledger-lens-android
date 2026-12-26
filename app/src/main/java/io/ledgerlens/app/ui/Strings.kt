@@ -1,15 +1,22 @@
 package io.ledgerlens.app.ui
 
+import io.ledgerlens.app.model.TOKENS_UNREAD
 import io.ledgerlens.app.model.ledgerProblem
 
 class Strings(private val language: String) {
+    /** Android words the same broken connection in many ways. Binance and Ledger problems have advice of their own. */
+    private fun connectionLost(error: String) = lostConnection.any { error.contains(it, ignoreCase = true) } && !error.contains("binance") && ledgerProblem(error) == null
     fun explain(error: String): String = when {
+        // The marker is for the app only; what stopped the reading, if anything, comes before it.
+        error.endsWith(TOKENS_UNREAD) -> listOfNotNull(error.removeSuffix(TOKENS_UNREAD).trim().ifEmpty { null }?.let(::explain), get("tokensUnread")).joinToString("\n")
+        error.contains("Account balance update in progress") -> get("accountBusy")
         error.contains("Price alert notifications blocked") -> get("alertBlocked")
         error.contains("Price alert storage unavailable") -> get("alertStorageError")
         error.contains("Background test requires leaving the app") -> get("backgroundTestLeaveApp")
         error.contains("Unused receiving address gap reached") -> get("receiveGap")
         error.contains("Receiving address scan limit reached") -> get("receiveLimit")
         error.contains("api.trongrid.io") && error.contains("HTTP 429") -> get("tronBusy")
+        connectionLost(error) -> get("networkDown") + "\n" + error
         error.contains("eth.blockscout.com") -> get("blockscoutDown") + "\n" + error
         error.contains("api.trongrid.io") && (error.contains("HTTP 403") || error.contains("HTTP 401")) -> get("tronLimited") + "\n" + error
         error.contains("Invalid watch address") -> get("invalidAddress")
@@ -22,6 +29,8 @@ class Strings(private val language: String) {
         return row[when(language) { "zh-CN" -> 1; "en" -> 2; else -> 0 }]
     }
     companion object {
+        private val lostConnection = listOf("unable to resolve host", "failed to connect", "timeout", "timed out", "network is unreachable", "no route to host", "connection abort", "connection reset",
+            "connection refused", "connection closed", "socket closed", "broken pipe", "unexpected end of stream", "stream was reset")
         private val rows = mapOf(
             "holdings" to listOf("持有資產", "持有资产", "Holdings"),
             "walletEstimate" to listOf("錢包總估值", "钱包总估值", "Wallet estimate"),
@@ -245,7 +254,7 @@ class Strings(private val language: String) {
             "security" to listOf("公鑰在手機，私鑰在 Ledger", "公钥在手机，私钥在 Ledger", "Public keys here. Private keys on Ledger."),
             "securityHint" to listOf("不要求助記詞、不匯入私鑰。交易需手機確認與 Ledger 實體核准，並在手機驗證簽名後廣播。這是獨立開源專案，與 Ledger 或 Binance 無隸屬關係。", "不要求助记词、不导入私钥。交易需手机确认与 Ledger 实体验证，并在手机验证签名后广播。这是独立开源项目，与 Ledger 或 Binance 无隶属关系。", "Never requests a recovery phrase or imports private keys. Transactions need phone review and physical Ledger approval, then local signature verification before broadcast. Independent of Ledger and Binance."),
             "validation" to listOf("請輸入範圍內的整數", "请输入范围内的整数", "Enter a whole number within the allowed range"),
-            "balanceTime" to listOf("持倉時間", "持仓时间", "Balance timestamp"),
+            "balanceTime" to listOf("餘額更新時間", "余额更新时间", "Balance updated"),
             "addAccount" to listOf("新增帳戶", "添加账户", "Add account"),
             "addLedger" to listOf("從 Ledger 匯入", "从 Ledger 导入", "Import from Ledger"),
             "addLedgerHint" to listOf("可以查看、接收和傳送", "可以查看、接收和发送", "View, receive and send"),
@@ -354,7 +363,7 @@ class Strings(private val language: String) {
             "received" to listOf("收到", "收到", "Received"),
             "sent" to listOf("送出", "发送", "Sent"),
             "receivedAt" to listOf("收到時間", "收到时间", "Received at"),
-            "receiptLoading" to listOf("正在查詢收款紀錄…", "正在查询收款记录…", "Looking for received payments…"),
+            "receiptLoading" to listOf("正在查詢收款紀錄：", "正在查询收款记录：", "Checking received payments: "),
             "receiptEmpty" to listOf("沒有查到收款紀錄", "没有查到收款记录", "No received payments found"),
             "receiptHint" to listOf("只列鏈上已確認的收款。自己的找零、質押獎勵、TRC-10 代幣，以及 TRON 合約內部轉出的 TRX 不列入。", "仅列出链上已确认的收款。自己的找零、质押奖励、TRC-10 代币，以及 TRON 合约内部转出的 TRX 不列入。", "Confirmed on-chain payments only. Your own change, staking rewards, TRC-10 tokens and TRX sent from inside TRON contracts are not listed."),
             "receiptMore" to listOf("這裡只載入最近的收款，更早的請用區塊瀏覽器查看。", "这里仅载入最近的收款，更早的请用区块浏览器查看。", "Only recent payments are loaded. Use a block explorer for older ones."),
@@ -416,7 +425,21 @@ class Strings(private val language: String) {
             "tronBusy" to listOf("TronGrid 查詢太頻繁，暫停約 30 秒。這不代表 API key 有問題，稍後再更新即可。", "TronGrid 查询太频繁，暂停约 30 秒。这不代表 API key 有问题，稍后再更新即可。", "TronGrid paused queries for about 30 seconds. Your API key is fine; refresh again shortly."),
             "blockscoutDown" to listOf("Ethereum 代幣索引 Blockscout 目前拒絕連線。常用代幣已改從鏈上讀取。", "Ethereum 代币索引 Blockscout 目前拒绝连接。常用代币已改从链上读取。", "The Blockscout token index refused the connection. Common tokens are read on-chain instead."),
             "minorTokens" to listOf("部分沒有報價的代幣還沒讀到，不影響總估值。", "部分没有报价的代币还没读到，不影响总估值。", "Some tokens without a price were not read. The total is unaffected."),
-            "priceTime" to listOf("報價時間", "报价时间", "Price timestamp")
+            "priceTime" to listOf("報價時間", "报价时间", "Price timestamp"),
+            "balanceLoading" to listOf("正在查詢餘額…", "正在查询余额…", "Checking balance…"),
+            "tokensLoading" to listOf("主要餘額已更新。其他代幣還在讀取，清單還沒列完：", "主要余额已更新。其他代币仍在读取，列表还没列完：", "Main balances are up to date. Other tokens are still loading, so the list is not complete: "),
+            "tokensLoadingShort" to listOf("其他代幣讀取中", "其他代币读取中", "other tokens loading"),
+            "sendWaits" to listOf("讀完之前不能傳送。", "读完之前不能发送。", "Sending is available when this finishes."),
+            "tokensUnread" to listOf("其他代幣還沒讀完，清單不完整，不影響總估值。按首頁右上角的更新圖示繼續讀取。", "其他代币还没读完，列表不完整，不影响总估值。点击首页右上角的更新图标继续读取。", "Other tokens were not fully read, so the list is incomplete. The total is unaffected. Tap refresh at the top right of Portfolio to continue."),
+            "balanceKept" to listOf("先前的餘額與更新時間沒有改變。", "之前的余额与更新时间没有改变。", "Earlier balances and their update time are unchanged."),
+            "balanceRetry" to listOf("按首頁右上角的更新圖示重試。", "点击首页右上角的更新图标重试。", "Tap refresh at the top right of Portfolio to try again."),
+            "networkDown" to listOf("連不上查詢服務，請檢查網路連線。", "无法连接查询服务，请检查网络连接。", "Cannot reach the data service. Check your network connection."),
+            "accountBusy" to listOf("這個帳戶正在更新餘額，完成後再試一次。", "这个账户正在更新余额，完成后再试一次。", "This account's balance is updating. Try again when it finishes."),
+            "receiptNotChecked" to listOf("還沒查詢收款紀錄。按右上角的更新圖示查詢。", "还没有查询收款记录。点击右上角的更新图标查询。", "Received payments have not been checked yet. Tap refresh at the top right."),
+            "receiptRetry" to listOf("先前查到的紀錄會保留。按右上角的更新圖示重試。", "之前查到的记录会保留。点击右上角的更新图标重试。", "Earlier records are kept. Tap refresh at the top right to try again."),
+            "receiptCheckedAt" to listOf("收款查詢時間：", "收款查询时间：", "Payments last checked: "),
+            "transferLoading" to listOf("正在查詢交易狀態…", "正在查询交易状态…", "Checking transaction status…"),
+            "transferError" to listOf("交易狀態沒有更新，交易維持原本的狀態。按右上角的更新圖示重試。", "交易状态没有更新，交易维持原来的状态。点击右上角的更新图标重试。", "Transaction status was not updated. Your transactions keep their last known status. Tap refresh at the top right to try again.")
         )
     }
 }

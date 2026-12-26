@@ -1,8 +1,13 @@
 package io.ledgerlens.app
 
+import android.view.KeyEvent
 import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.unit.Density
+import androidx.test.platform.app.InstrumentationRegistry
 import io.ledgerlens.app.model.*
 import io.ledgerlens.app.ui.*
 import org.junit.Assert.*
@@ -143,6 +148,175 @@ class FeatureUiTest {
         compose.setContent { LensTheme("light") { LensApp(funded(), emptyList(), null, {}, {}, {}, {}, {}, {}, {}, { removed = it }, {}) } }
         compose.onNodeWithText("帳戶").performClick(); compose.onNodeWithText("主帳戶").performClick(); compose.onNodeWithText("移除帳戶").performScrollTo().performClick()
         compose.runOnIdle { assertNull(removed) }
+        compose.onAllNodesWithText("移除帳戶").onLast().performClick(); compose.runOnIdle { assertEquals("e", removed) }
+    }
+
+    private val refreshHome = "更新價格與餘額"; private val refreshActivity = "更新交易與收款"
+    private val watched = Account("w", "交易所", Chain.TRON, "", "", "DEMO", watchOnly = true)
+    private val running = hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate)
+    private fun absent(text: String) = compose.onAllNodesWithText(text, substring = true).assertCountEquals(0)
+    private fun PortfolioState.working(stage: BalanceStage, vararg ids: String) = copy(balanceWork = ids.associateWith { stage })
+    private fun PortfolioState.with(id: String, edit: (AccountSnapshot) -> AccountSnapshot) = copy(snapshots = snapshots + (id to edit(snapshots.getValue(id))))
+    private fun time(at: Long) = java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.getDefault()).format(java.util.Date(at))
+
+    @Test fun anUnknownBalanceSaysWhetherItIsBeingRead() {
+        val tron = Account("t", "TRON 1", Chain.TRON, Chain.TRON.path(0), "k", "DEMO")
+        val idle = PortfolioState(listOf(tron), mapOf("t" to AccountSnapshot(listOf(nativePlaceholder(tron)), at = 0))); var shown by mutableStateOf(idle.working(BalanceStage.MAIN, "t"))
+        compose.setContent { LensTheme("light") { LensApp(shown, emptyList(), null, {}, {}, {}, {}, {}, {}, {}, {}, {}) } }
+        scrollTo("正在查詢餘額…").assertIsDisplayed(); absent("餘額尚未取得"); absent("0 TRX")
+        compose.onNodeWithText("帳戶").performClick(); compose.onNodeWithText("正在查詢餘額…", substring = true).assertIsDisplayed()
+        compose.runOnIdle { shown = idle }; compose.onNodeWithText("餘額尚未取得", substring = true).assertIsDisplayed(); absent("正在查詢餘額…")
+        compose.onNodeWithText("Ledger Lens").assertDoesNotExist()
+    }
+    @Test fun sendingWaitsForTokenNamesAndSaysSo() {
+        val idle = funded(); var shown by mutableStateOf(idle.working(BalanceStage.TOKENS, "t"))
+        compose.setContent { LensTheme("light") { LensApp(shown, emptyList(), null, {}, {}, {}, {}, {}, {}, {}, {}, {}) } }
+        val both = "清單還沒列完：TRON\n讀完之前不能傳送。"
+        compose.onNodeWithText(both, substring = true).assertExists(); compose.onNodeWithContentDescription(refreshHome).assertIsEnabled(); compose.onNodeWithText("傳送").assertIsNotEnabled()
+        scrollTo("900 USDT").performClick(); compose.onAllNodesWithText("傳送").assertCountEquals(2); compose.onAllNodesWithText("傳送").onLast().assertIsNotEnabled()
+        compose.runOnIdle { shown = idle }
+        absent("清單還沒列完"); absent("讀完之前不能傳送"); compose.onAllNodesWithText("傳送").onLast().assertIsEnabled()
+        compose.onNodeWithContentDescription("返回").performClick(); scrollTo("傳送").assertIsEnabled()
+        // Interrupted reading stays visible, and a watched address has no send button to explain.
+        compose.runOnIdle { shown = idle.with("t") { it.copy(minor = TOKENS_UNREAD, complete = false) } }
+        compose.onNodeWithText("其他代幣還沒讀完", substring = true).assertExists(); compose.onNodeWithText("錢包總估值").assertExists(); absent(TOKENS_UNREAD)
+        compose.runOnIdle { shown = PortfolioState(listOf(watched), mapOf("w" to AccountSnapshot(emptyList()))).working(BalanceStage.TOKENS, "w") }
+        compose.onNodeWithText("清單還沒列完：TRON", substring = true).assertExists(); absent("讀完之前不能傳送")
+    }
+    @Test fun refreshRestsOnlyWhileEveryAccountIsBeingRead() {
+        val idle = funded(); var shown by mutableStateOf(idle.working(BalanceStage.MAIN, "e", "t")); var asked = 0
+        compose.setContent { LensTheme("dark") { LensApp(shown, emptyList(), null, { asked++ }, {}, {}, {}, {}, {}, {}, {}, {}) } }
+        compose.onNodeWithContentDescription(refreshHome).assertIsNotEnabled(); compose.onAllNodes(running).assertCountEquals(1)
+        compose.runOnIdle { shown = idle.working(BalanceStage.MAIN, "e") }; compose.onAllNodes(running).assertCountEquals(1); compose.onNodeWithContentDescription(refreshHome).performClick()
+        compose.runOnIdle { assertEquals(1, asked); shown = idle }; compose.onAllNodes(running).assertCountEquals(0); compose.onNodeWithContentDescription(refreshHome).assertIsEnabled()
+    }
+    @Test fun aFailedUpdateExplainsItselfUntilTheNextAttempt() {
+        val offline = "Unable to resolve host \"api.trongrid.io\""; val base = funded(); val tron = base.accounts.last()
+        val failed = base.copy(snapshots = base.snapshots + ("t" to AccountSnapshot(listOf(nativePlaceholder(tron)), error = offline, at = 0))); var shown by mutableStateOf(failed)
+        compose.setContent { LensTheme("light") { LensApp(shown, emptyList(), null, {}, {}, {}, {}, {}, {}, {}, {}, {}) } }
+        scrollTo("以下鏈的資料沒有完整更新：TRON").assertIsDisplayed(); compose.onNodeWithText("連不上查詢服務", substring = true).assertIsDisplayed(); compose.onNodeWithText("按首頁右上角的更新圖示重試", substring = true).assertIsDisplayed()
+        absent("先前的餘額與更新時間沒有改變"); scrollTo("餘額尚未取得").assertExists(); absent("0 TRX")
+        compose.runOnIdle { shown = base.with("t") { it.copy(error = offline) } }; scrollTo("先前的餘額與更新時間沒有改變").assertIsDisplayed()
+        compose.runOnIdle { shown = failed.working(BalanceStage.MAIN, "t") }; absent("以下鏈的資料沒有完整更新"); absent("連不上查詢服務")
+    }
+    @Test fun balanceAndPriceTimesAreSeparateAndUnknownStaysADash() {
+        val balance = 1_790_000_000_000; val price = balance + 7_200_000; val older = balance - 7_200_000; val base = funded()
+        val state = base.with("t") { s -> s.copy(at = balance, assets = s.assets.map { it.copy(quote = it.quote?.copy(at = price)) }) }; var shown by mutableStateOf(state)
+        compose.setContent { LensTheme("light") { LensApp(shown, emptyList(), null, {}, {}, {}, {}, {}, {}, {}, {}, {}) } }
+        scrollTo("900 USDT").performClick(); compose.onNodeWithText("餘額更新時間").assertExists(); compose.onNodeWithText(time(balance)).assertExists(); compose.onNodeWithText("報價時間").assertExists(); compose.onNodeWithText(time(price)).assertExists()
+        compose.runOnIdle { shown = state.with("t") { it.copy(at = 0) } }; compose.onNodeWithText(time(balance)).assertDoesNotExist(); compose.onNodeWithText("—").assertExists()
+        compose.onNodeWithContentDescription("返回").performClick()
+        // Watched addresses are outside the total by default, but their age still matters when there is nothing else.
+        val second = watched.copy(id = "w2"); fun at(time: Long) = AccountSnapshot(emptyList(), at = time)
+        compose.runOnIdle { shown = PortfolioState(listOf(watched, second), mapOf("w" to at(balance), "w2" to at(older))) }; compose.onNodeWithText("餘額 " + time(older), substring = true).assertExists()
+        compose.runOnIdle { shown = PortfolioState(listOf(watched), mapOf("w" to at(0))) }; compose.onNodeWithText("餘額 — ", substring = true).assertExists()
+    }
+    @Test fun addingAnAccountCanBeLeftWhileBusy() {
+        var closed = 0; var open by mutableStateOf(true)
+        compose.setContent { LensTheme("light") { if (open) AddAccountScreen(Strings("zh-TW"), true, { closed++; open = false }, {}, { _, _, _, _ -> }) } }
+        compose.onNodeWithContentDescription("返回").assertIsEnabled().performClick(); compose.runOnIdle { assertEquals(1, closed); open = true }
+        compose.onNodeWithContentDescription("返回").assertExists(); InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+        compose.waitUntil(5_000) { closed == 2 }
+    }
+    @Test fun theWizardEndsWithTheStateOfTheImportedAccounts() {
+        val accounts = funded().accounts; var work by mutableStateOf(mapOf("t" to BalanceStage.MAIN)); val done = ImportWizard(WizardStep.DONE, imported = listOf("t"))
+        compose.setContent { LensTheme("light") { ImportWizardScreen(done, accounts, false, emptyList(), Strings("zh-TW"), FeatureActions(), {}, {}, {}, work) } }
+        compose.onNodeWithText("正在自動取得餘額…").assertExists(); compose.onAllNodes(running).assertCountEquals(1)
+        compose.runOnIdle { work = mapOf("t" to BalanceStage.TOKENS) }; compose.onNodeWithText("清單還沒列完：TRON", substring = true).assertExists(); compose.onAllNodes(running).assertCountEquals(0)
+        compose.runOnIdle { work = mapOf("e" to BalanceStage.MAIN) }; compose.onNodeWithText("餘額查詢已完成").assertExists(); compose.onAllNodes(running).assertCountEquals(0)
+    }
+
+    private val at = 1_790_000_000_000
+    /** Bitcoin was read, TRON is being read and Cardano failed after an earlier success. */
+    private fun mixedReceipts(): PortfolioState { fun account(c: Chain) = Account(c.name, c.title, c, c.path(0), "k", "DEMO")
+        val old = Receipt("4".repeat(64), "ADA", Chain.ADA, "ADA", "7", at, "Payer")
+        return PortfolioState(listOf(Chain.BTC, Chain.TRON, Chain.ADA).map(::account), receiptWork = setOf("TRON"), receipts = mapOf("BTC" to ReceiptLog(emptyList(), at, at), "ADA" to ReceiptLog(listOf(old), at, at, "Connection reset")))
+    }
+    @Test fun activityNamesTheChainsStillBeingReadAndWhenTheRestWas() {
+        val base = mixedReceipts().let { it.copy(accounts = it.accounts.take(2), receipts = it.receipts - "ADA") }; var shown by mutableStateOf(base)
+        compose.setContent { LensTheme("light") { LensApp(shown, emptyList(), null, {}, {}, {}, {}, {}, {}, {}, {}, {}) } }
+        compose.onNodeWithText("活動").performClick(); compose.onNodeWithText("正在查詢收款紀錄：TRON").assertIsDisplayed(); compose.onAllNodes(running).assertCountEquals(1); absent("還沒有交易紀錄")
+        compose.onNodeWithText("Bitcoin").performClick(); absent("正在查詢收款紀錄"); compose.onAllNodes(running).assertCountEquals(0)
+        compose.onNodeWithText("收款查詢時間：", substring = true).assertIsDisplayed().assertTextContains(time(at), substring = true); compose.onNodeWithText("還沒有交易紀錄").assertIsDisplayed()
+        compose.onNodeWithText("收到").performClick(); compose.onNodeWithText("沒有查到收款紀錄").assertIsDisplayed()
+        // Neither read nor being read is not the same as empty.
+        compose.runOnIdle { shown = base.copy(receiptWork = emptySet()) }; compose.onNodeWithText("TRON").performClick(); compose.onNodeWithText("還沒查詢收款紀錄", substring = true).assertIsDisplayed(); absent("沒有查到收款紀錄")
+    }
+    @Test fun failedReceiptsKeepOldRowsAndNeverLookEmpty() {
+        var shown by mutableStateOf(mixedReceipts())
+        compose.setContent { LensTheme("dark") { LensApp(shown, emptyList(), null, {}, {}, {}, {}, {}, {}, {}, {}, {}) } }
+        compose.onNodeWithText("活動").performClick(); val states = listOf("收款紀錄沒有更新", "正在查詢收款紀錄", "收款查詢時間")
+        for (kind in listOf("全部", "收到")) { compose.onAllNodesWithText(kind).onFirst().performClick(); for (text in states) scrollTo(text).assertExists(); compose.onNodeWithText("連不上查詢服務", substring = true).assertExists(); compose.onNodeWithText("先前查到的紀錄會保留", substring = true).assertExists(); scrollTo("+7").assertExists() }
+        compose.onNode(hasScrollToNodeAction()).performScrollToIndex(0); compose.onNodeWithText("送出").performClick(); for (text in states) absent(text); compose.onAllNodes(running).assertCountEquals(0); compose.onNodeWithText("還沒有交易紀錄").assertIsDisplayed()
+        val failed = mixedReceipts().let { it.copy(accounts = it.accounts.takeLast(1), receiptWork = emptySet(), receipts = mapOf("ADA" to ReceiptLog(error = "Connection reset"))) }
+        val keyless = PortfolioState(listOf(funded().accounts.first()), receipts = mapOf("e" to ReceiptLog(error = RECEIPT_KEY_NEEDED)))
+        for (kind in listOf("全部", "收到")) for (state in listOf(failed, keyless)) { compose.onAllNodesWithText(kind).onFirst().performClick(); compose.runOnIdle { shown = state }; absent("沒有查到收款紀錄"); absent("還沒有交易紀錄") }
+        // A retry replaces the failure until it is known again.
+        compose.runOnIdle { shown = failed.copy(receiptWork = setOf("ADA")) }; absent("收款紀錄沒有更新"); compose.onNodeWithText("正在查詢收款紀錄：Cardano").assertExists()
+    }
+    @Test fun activityRefreshStartsOnlyWhatIsShown() {
+        val asked = mutableListOf<String>(); val open = funded().copy(accounts = funded().accounts.takeLast(1), receipts = mapOf("t" to ReceiptLog(at = at))); var shown by mutableStateOf(open)
+        compose.setContent { LensTheme("light") { LensApp(shown, emptyList(), null, {}, {}, {}, {}, {}, {}, {}, {}, {}, onStatus = { asked += "sent" }, features = FeatureActions(receipts = { if (it) asked += "received" })) } }
+        compose.onNodeWithText("活動").performClick(); val button = compose.onNodeWithContentDescription(refreshActivity)
+        fun press(kind: String, vararg expected: String) { compose.onAllNodesWithText(kind).onFirst().performClick(); asked.clear(); button.assertIsEnabled().performClick(); compose.runOnIdle { assertEquals(expected.toList(), asked) } }
+        press("全部", "sent", "received"); press("收到", "received"); press("送出", "sent")
+        compose.runOnIdle { shown = open.copy(transfers = open.transfers.map { it.copy(status = TransferStatus.CONFIRMED) }) }; button.assertIsNotEnabled(); press("全部", "received")
+        compose.runOnIdle { shown = open.copy(receiptWork = setOf("t")) }; compose.onNodeWithText("收到").performClick(); button.assertIsNotEnabled()
+        compose.runOnIdle { shown = open.copy(accounts = open.accounts + open.accounts[0].copy(id = "t2"), receiptWork = setOf("t")) }; press("收到", "received")
+        // The choice belongs to one visit.
+        compose.onNodeWithText("帳戶").performClick(); compose.onNodeWithText("活動").performClick(); compose.onAllNodesWithText("全部").onFirst().assertIsSelected()
+    }
+    @Test fun privateModeHidesAmountsButNotTheState() {
+        val base = funded(); val raw = "provider said 900"; val hidden = base.copy(preferences = Preferences(privacy = true)).with("e") { it.copy(error = raw) }; var shown by mutableStateOf(hidden.working(BalanceStage.TOKENS, "t"))
+        compose.setContent { LensTheme("light") { LensApp(shown, emptyList(), null, {}, {}, {}, {}, {}, {}, {}, {}, {}) } }
+        scrollTo("清單還沒列完：TRON").assertExists(); scrollTo("以下鏈的資料沒有完整更新：Ethereum").assertExists(); compose.onNodeWithText("按首頁右上角的更新圖示重試", substring = true).assertExists(); absent(raw)
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("••••")); absent("900 USDT")
+        compose.runOnIdle { shown = hidden.copy(transferErrors = mapOf(txid to raw), receipts = mapOf("t" to ReceiptLog(error = raw))) }
+        compose.onNodeWithText("活動").performClick(); compose.onNodeWithText("收款紀錄沒有更新：TRON", substring = true).assertExists(); compose.onNodeWithText("交易狀態沒有更新", substring = true).assertExists(); absent(raw); absent("−200")
+        compose.runOnIdle { shown = shown.copy(preferences = Preferences()) }; compose.onAllNodesWithText(raw, substring = true).assertCountEquals(2)
+    }
+    @Test fun largeEnglishTextKeepsEverythingReachable() {
+        val base = funded().copy(preferences = Preferences(language = "en")).with("t") { s -> s.copy(assets = s.assets.map { if (it.isStaking) it else it.copy(quantity = BigDecimal("1234567.123456")) }) }
+        var shown by mutableStateOf(base.working(BalanceStage.TOKENS, "t").with("e") { it.copy(error = "timeout") }); var asked = 0
+        compose.setContent { CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 2f)) { LensTheme("light") { LensApp(shown, emptyList(), null, { asked++ }, {}, {}, {}, {}, {}, {}, {}, {}) } } }
+        scrollTo("Other tokens are still loading, so the list is not complete: TRON").assertIsDisplayed(); scrollTo("Not fully updated: Ethereum").assertIsDisplayed(); scrollTo("Cannot reach the data service").assertIsDisplayed()
+        scrollTo("1,234,567.123456 USDT").assertIsDisplayed(); compose.onNodeWithContentDescription("Refresh prices and balances").performClick(); compose.runOnIdle { assertEquals(1, asked); shown = base }
+        scrollTo("Send").performClick(); compose.onNodeWithText("Send which asset?").assertIsDisplayed()
+    }
+    @Test fun aManualStatusQueryIsVisibleAndAFailureKeepsTheTransaction() {
+        val idle = funded(); var shown by mutableStateOf(idle)
+        compose.setContent { LensTheme("light") { LensApp(shown, emptyList(), null, {}, {}, {}, {}, {}, {}, {}, {}, {}, onStatus = { shown = shown.copy(transferWork = true, transferErrors = emptyMap()) }) } }
+        compose.onNodeWithText("活動").performClick(); compose.onNodeWithText("送出").performClick(); val button = compose.onNodeWithContentDescription(refreshActivity); button.performClick()
+        compose.onNodeWithText("正在查詢交易狀態…").assertIsDisplayed(); button.assertIsNotEnabled()
+        compose.runOnIdle { shown = shown.copy(transferWork = false, transferErrors = mapOf(txid to "Read timed out"), transfers = idle.transfers.map { it.copy(error = "Read timed out") }) }
+        absent("正在查詢交易狀態"); compose.onNodeWithText("交易狀態沒有更新，交易維持原本的狀態", substring = true).assertIsDisplayed(); compose.onNodeWithText("連不上查詢服務", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("等待確認", substring = true).assertIsDisplayed(); absent("失敗"); button.assertIsEnabled().performClick(); absent("交易狀態沒有更新")
+        compose.runOnIdle { shown = idle.copy(transfers = idle.transfers.map { it.copy(status = TransferStatus.CONFIRMED) }) }; absent("正在查詢交易狀態"); compose.onNodeWithText("已確認", substring = true).assertIsDisplayed(); button.assertIsNotEnabled()
+    }
+    @Test fun transactionsCanBeCheckedWhileReceiptsAreBeingRead() {
+        val asked = mutableListOf<String>(); val base = funded().copy(accounts = funded().accounts.takeLast(1), receiptWork = setOf("t")); var shown by mutableStateOf(base)
+        compose.setContent { LensTheme("light") { LensApp(shown, emptyList(), null, {}, {}, {}, {}, {}, {}, {}, {}, {}, onStatus = { asked += "sent" }, features = FeatureActions(receipts = { if (it) asked += "received" })) } }
+        compose.onNodeWithText("活動").performClick(); val button = compose.onNodeWithContentDescription(refreshActivity)
+        button.performClick(); compose.onNodeWithText("送出").performClick(); button.performClick(); compose.runOnIdle { assertEquals(listOf("sent", "sent"), asked); shown = base.copy(transferWork = true) }
+        compose.onAllNodesWithText("全部").onFirst().performClick(); compose.onNodeWithText("正在查詢收款紀錄：TRON").assertIsDisplayed(); compose.onNodeWithText("正在查詢交易狀態…").assertIsDisplayed(); button.assertIsNotEnabled()
+    }
+    @Test fun accountDetailsExplainAnUnfinishedListWithoutTheMarker() {
+        val state = funded().with("t") { it.copy(minor = "Read timed out\n$TOKENS_UNREAD", complete = false) }; var shown by mutableStateOf(state)
+        compose.setContent { LensTheme("light") { LensApp(shown, emptyList(), null, {}, {}, {}, {}, {}, {}, {}, {}, {}) } }
+        compose.onNodeWithText("帳戶").performClick(); compose.onNodeWithText("TRON 1").performClick()
+        compose.onNodeWithText("連不上查詢服務，請檢查網路連線。\nRead timed out\n其他代幣還沒讀完", substring = true).assertExists(); absent(TOKENS_UNREAD); absent("部分沒有報價的代幣還沒讀到")
+        compose.runOnIdle { shown = state.working(BalanceStage.TOKENS, "t") }; compose.onNodeWithText("清單還沒列完：TRON", substring = true).assertExists(); absent("其他代幣還沒讀完")
+        compose.runOnIdle { shown = state.working(BalanceStage.MAIN, "t") }; compose.onNodeWithText("正在查詢餘額…").assertExists(); absent("清單還沒列完")
+        compose.runOnIdle { shown = state.with("t") { it.copy(minor = "Bad symbol") } }; compose.onNodeWithText("部分沒有報價的代幣還沒讀到，不影響總估值。\nBad symbol").assertExists()
+    }
+    @Test fun accountsStayUsableDuringBalanceUpdatesButNotDuringLedgerWork() {
+        val base = funded(); var shown by mutableStateOf(base.working(BalanceStage.TOKENS, "t", "e")); var removed: String? = null; var verified: String? = null
+        compose.setContent { LensTheme("light") { LensApp(shown, emptyList(), "Ledger Flex", {}, {}, {}, {}, {}, {}, {}, { removed = it }, {}, onVerify = { id, _ -> verified = id }) } }
+        compose.onNodeWithText("帳戶").performClick(); compose.onNodeWithText("主帳戶").performClick(); compose.onNodeWithText("接收").performClick(); compose.onNodeWithText("在 Ledger 核對地址").performScrollTo().assertIsEnabled().performClick()
+        compose.runOnIdle { assertEquals("e", verified); shown = base.copy(busy = true) }; compose.onNodeWithText("在 Ledger 核對地址").assertIsNotEnabled(); compose.runOnIdle { shown = base.working(BalanceStage.MAIN, "e") }
+        compose.onAllNodesWithContentDescription("返回").onLast().performClick()
+        compose.onNodeWithText("移除帳戶").performScrollTo().assertIsEnabled(); compose.runOnIdle { shown = base.copy(busy = true) }; compose.onNodeWithText("移除帳戶").assertIsNotEnabled()
+        compose.runOnIdle { shown = base.working(BalanceStage.MAIN, "e") }; compose.onNodeWithText("移除帳戶").performClick(); compose.runOnIdle { assertNull(removed) }
         compose.onAllNodesWithText("移除帳戶").onLast().performClick(); compose.runOnIdle { assertEquals("e", removed) }
     }
 }
