@@ -12,14 +12,17 @@ import java.math.BigDecimal
 import java.math.BigInteger
 
 data class BtcReceiveCandidate(val index: Int, val highestUsed: Int)
-class ChainBalances(private val http: Http) {
-    private data class TronTokenMeta(val symbol: String, val name: String, val decimals: Int)
+class ChainBalances(private val http: Http, cachedTokens: Map<String, TokenMeta> = emptyMap()) {
 
-    private val tronMetadata = object : LinkedHashMap<String, TronTokenMeta>(32, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, TronTokenMeta>?) = size > 256
+    private val tronMetadata = object : LinkedHashMap<String, TokenMeta>(32, 0.75f, true) {
+        init { putAll(cachedTokens) }
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, TokenMeta>?) = size > 256
     }
 
-    private suspend fun tronMetadata(id: String, fetch: suspend () -> TronTokenMeta): TronTokenMeta {
+    /** Symbols and decimals never change, so they are kept across restarts. */
+    val tokenCache: Map<String, TokenMeta> get() = synchronized(tronMetadata) { tronMetadata.toMap() }
+
+    private suspend fun tronMetadata(id: String, fetch: suspend () -> TokenMeta): TokenMeta {
         synchronized(tronMetadata) { tronMetadata[id] }?.let { return it }
         val fresh = fetch()
         require(fresh.decimals in 0..255)
@@ -137,13 +140,14 @@ class ChainBalances(private val http: Http) {
             }
         }
         val assets = mutableListOf<Asset>()
+        var minor: String? = null
         val warnings = mutableListOf<String>()
         try {
             discoverEthTokens(a, p, rpcUrl, assets)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            warnings += e.message ?: "Ethereum token query failed"
+            val indexError = e.message ?: "Ethereum token query failed"; var priced = true
             // The index is down: read verified contracts directly so common tokens never disappear.
             for ((contract, symbol, decimals) in PriceMapping.ethFallback) {
                 if (assets.any { it.contract == contract }) continue
@@ -151,8 +155,9 @@ class ChainBalances(private val http: Http) {
                     val balance = ethTokenBalance(a, rpcUrl, contract)
                     // An explicit zero replaces a previously cached holding that has been spent.
                     assets += token(a, contract, symbol, symbol, BigDecimal(balance, decimals), decimals)
-                } catch (e: CancellationException) { throw e } catch (_: Exception) { }
+                } catch (e: CancellationException) { throw e } catch (_: Exception) { priced = false }
             }
+            if (priced) minor = indexError else warnings += indexError
         }
 
         assets.add(0, nativeBalance.await())
@@ -162,12 +167,13 @@ class ChainBalances(private val http: Http) {
         } else {
             assets.removeAll { it.contract == ETH_PAXG_CONTRACT }
             // An explicit zero must override a prior balance even during partial discovery.
-            if (paxg.quantity.signum() > 0 || warnings.isNotEmpty()) assets += paxg
+            if (paxg.quantity.signum() > 0 || warnings.isNotEmpty() || minor != null) assets += paxg
         }
         AccountSnapshot(
             assets,
             warning = warnings.takeIf { it.isNotEmpty() }?.joinToString("\n"),
-            complete = warnings.isEmpty()
+            minor = minor,
+            complete = warnings.isEmpty() && minor == null
         )
     }
 
@@ -242,6 +248,8 @@ class ChainBalances(private val http: Http) {
         val assets = mutableListOf(native(a, rawAmount(row.optString("balance", "0"), 6)))
         val warnings = mutableListOf<String>()
         val pending = linkedMapOf<String, String>()
+        // Tokens other than USDT have no price here, so missing names never change the total.
+        val minor = mutableListOf<String>()
         try { assets += tronStaking(a, row, headers) }
         catch (e: CancellationException) { throw e }
         catch (e: Exception) { warnings += "TRON staking: " + (e.message ?: "query failed") }
@@ -299,13 +307,13 @@ class ChainBalances(private val http: Http) {
                     val decimals = BigInteger(tronConstant(a.address, contract, "decimals()", headers), 16).checkedInt()
                     val symbol = abiString(tronConstant(a.address, contract, "symbol()", headers))
                     val name = abiString(tronConstant(a.address, contract, "name()", headers))
-                    TronTokenMeta(symbol, name, decimals)
+                    TokenMeta(symbol, name, decimals)
                 }
                 assets += token(a, contract, meta.symbol, meta.name, rawAmount(raw, meta.decimals), meta.decimals)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                warnings += e.message ?: "TRC-20 query failed"
+                minor += e.message ?: "TRC-20 query failed"
                 if (e.isTronRequestLimited()) keyRejected = true
             }
         }
@@ -322,13 +330,13 @@ class ChainBalances(private val http: Http) {
                     val result = JSONObject(http.post("https://api.trongrid.io/wallet/getassetissuebyid", body.toString(), headers))
                     check(result.has("name") || result.has("abbr")) { "TRC-10 metadata unavailable" }
                     fun decoded(field: String) = runCatching { result.getString(field).unhex().toString(Charsets.UTF_8) }.getOrDefault(id)
-                    TronTokenMeta(decoded("abbr"), decoded("name"), result.optInt("precision", 0))
+                    TokenMeta(decoded("abbr"), decoded("name"), result.optInt("precision", 0))
                 }
                 assets += token(a, assetId, meta.symbol, meta.name, rawAmount(tronRawBalance(entry, "value"), meta.decimals), meta.decimals)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                warnings += e.message ?: "TRC-10 query failed"
+                minor += e.message ?: "TRC-10 query failed"
                 if (e.isTronRequestLimited()) keyRejected = true
             }
         }
@@ -336,7 +344,8 @@ class ChainBalances(private val http: Http) {
         return AccountSnapshot(
             assets.distinctBy { it.id },
             warning = warnings.distinct().take(3).takeIf { it.isNotEmpty() }?.joinToString("\n"),
-            complete = warnings.isEmpty()
+            minor = minor.firstOrNull(),
+            complete = warnings.isEmpty() && minor.isEmpty()
         )
     }
 
@@ -378,7 +387,6 @@ class ChainBalances(private val http: Http) {
 
     private suspend fun tronConstant(owner: String, contract: String, selector: String, headers: Map<String, String>): String {
         val body = JSONObject().put("owner_address", owner).put("contract_address", contract).put("function_selector", selector).put("visible", true)
-        delay(250)
         val response = JSONObject(http.post("https://api.trongrid.io/wallet/triggerconstantcontract", body.toString(), headers))
         check(response.getJSONObject("result").getBoolean("result")) { "TRON token metadata call failed" }
         return response.getJSONArray("constant_result").getString(0)

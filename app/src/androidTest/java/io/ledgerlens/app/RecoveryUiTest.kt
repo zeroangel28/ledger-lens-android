@@ -52,7 +52,7 @@ class RecoveryUiTest {
         capture("recovery-prices.png")
         compose.onNodeWithText("帳戶").performClick()
         compose.onNodeWithText("DEMO TRON").performClick()
-        compose.onNodeWithText("TronGrid 拒絕或限制查詢。", substring = true).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("TronGrid 查詢太頻繁", substring = true).performScrollTo().assertIsDisplayed()
         compose.onNodeWithContentDescription("返回").performClick()
         compose.onNodeWithText("下次可同步持倉", substring = true).assertDoesNotExist()
         capture("recovery-cardano.png")

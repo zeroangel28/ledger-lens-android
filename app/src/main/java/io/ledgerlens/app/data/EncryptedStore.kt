@@ -49,12 +49,13 @@ class EncryptedStore(context: Context) {
                         a.quote?.let { put("quote", JSONObject().put("price", it.price.toPlainString()).put("state", it.state.name).put("at", it.at)) }
                     }
                 })
-                snapshots.put(id, JSONObject().put("assets", assets).put("at", snapshot.at).put("error", snapshot.error).put("limited", snapshot.scanLimited).put("warning", snapshot.warning).put("complete", snapshot.complete).put("lastAttemptAt", snapshot.lastAttemptAt).put("highestUsedReceiveIndex", snapshot.highestUsedReceiveIndex))
+                snapshots.put(id, JSONObject().put("assets", assets).put("at", snapshot.at).put("error", snapshot.error).put("limited", snapshot.scanLimited).put("warning", snapshot.warning).put("minor", snapshot.minor).put("complete", snapshot.complete).put("lastAttemptAt", snapshot.lastAttemptAt).put("highestUsedReceiveIndex", snapshot.highestUsedReceiveIndex))
             }
             val markets = JSONObject()
             s.spotMarkets.forEach { (pair, market) -> markets.put(pair, JSONObject().put("tradable", market.tradable).put("checkedAt", market.checkedAt)) }
             val transfers = JSONArray(s.transfers.map { t -> JSONObject().put("txid", t.txid).put("accountId", t.accountId).put("chain", t.chain.name).put("symbol", t.symbol).put("recipient", t.recipient).put("amount", t.amount).put("status", t.status.name).put("createdAt", t.createdAt).put("balanceUpdateAttempted", t.balanceUpdateAttempted).put("error", t.error) })
             return JSONObject().put("schema", 1).put("accounts", accounts).put("preferences", prefs).put("snapshots", snapshots).put("updated", s.updatedAt).put("spotMarkets", markets).put("transfers", transfers).put("watchlist", JSONArray(s.watchlist.map { it.name }))
+                .put("tokenMeta", JSONObject().apply { s.tokenMeta.forEach { (id, m) -> put(id, JSONObject().put("symbol", m.symbol).put("name", m.name).put("decimals", m.decimals)) } })
                 .apply { s.twdRate?.let { put("twdRate", JSONObject().put("price", it.price.toPlainString()).put("at", it.at)) } }
         }
         fun decode(root: JSONObject): PortfolioState {
@@ -68,7 +69,7 @@ class EncryptedStore(context: Context) {
                 val assets = (0 until rows.length()).map { rows.getJSONObject(it).let { a ->
                     Asset(a.getString("id"), a.getString("account"), Chain.valueOf(a.getString("chain")), a.getString("symbol"), a.getString("name"), BigDecimal(a.getString("quantity")), a.optString("contract").takeIf { it.isNotEmpty() }, a.getInt("decimals"), a.optJSONObject("quote")?.let { q -> Quote(BigDecimal(q.getString("price")), QuoteState.valueOf(q.getString("state")), q.getLong("at")) }, a.optBoolean("hidden"), a.optBoolean("balanceKnown", true))
                 } }
-                AccountSnapshot(assets, snapshot.optString("error").takeIf { it.isNotEmpty() }, snapshot.getLong("at"), snapshot.optBoolean("limited"), snapshot.optString("warning").takeIf { it.isNotEmpty() }, snapshot.optBoolean("complete", true), snapshot.optLong("lastAttemptAt", if (accounts.any { it.id == id && it.chain == Chain.ADA }) snapshot.getLong("at") else 0), snapshot.optInt("highestUsedReceiveIndex", -1))
+                AccountSnapshot(assets, snapshot.optString("error").takeIf { it.isNotEmpty() }, snapshot.getLong("at"), snapshot.optBoolean("limited"), snapshot.optString("warning").takeIf { it.isNotEmpty() }, snapshot.optBoolean("complete", true), snapshot.optLong("lastAttemptAt", if (accounts.any { it.id == id && it.chain == Chain.ADA }) snapshot.getLong("at") else 0), snapshot.optInt("highestUsedReceiveIndex", -1), snapshot.optString("minor").takeIf { it.isNotEmpty() })
             } }
             val markets = root.optJSONObject("spotMarkets")?.let { rows -> rows.keys().asSequence().filter { it.matches(Regex("[A-Z0-9]{1,32}USDT")) }.associateWith { pair ->
                 val row = rows.getJSONObject(pair); SpotMarket(row.getBoolean("tradable"), row.getLong("checkedAt"))
@@ -82,7 +83,8 @@ class EncryptedStore(context: Context) {
                 WatchCoin.entries.filter { it.name in names }.toSet()
             }.orEmpty()
             return PortfolioState(accounts, snapshots, preferences, updatedAt = if (root.isNull("updated")) null else root.getLong("updated"), spotMarkets = markets, transfers = transfers, watchlist = watchlist,
-                twdRate = root.optJSONObject("twdRate")?.let { Quote(BigDecimal(it.getString("price")), QuoteState.STALE, it.getLong("at")) })
+                twdRate = root.optJSONObject("twdRate")?.let { Quote(BigDecimal(it.getString("price")), QuoteState.STALE, it.getLong("at")) },
+                tokenMeta = root.optJSONObject("tokenMeta")?.let { rows -> rows.keys().asSequence().associateWith { id -> rows.getJSONObject(id).let { TokenMeta(it.getString("symbol"), it.getString("name"), it.getInt("decimals")) } }.filterValues { it.decimals in 0..255 } }.orEmpty())
         }
     }
 }

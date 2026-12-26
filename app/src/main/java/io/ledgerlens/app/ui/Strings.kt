@@ -9,7 +9,9 @@ class Strings(private val language: String) {
         error.contains("Background test requires leaving the app") -> get("backgroundTestLeaveApp")
         error.contains("Unused receiving address gap reached") -> get("receiveGap")
         error.contains("Receiving address scan limit reached") -> get("receiveLimit")
-        error.contains("api.trongrid.io") && (error.contains("HTTP 429") || error.contains("HTTP 403") || error.contains("HTTP 401")) -> get("tronLimited") + "\n" + error
+        error.contains("api.trongrid.io") && error.contains("HTTP 429") -> get("tronBusy")
+        error.contains("eth.blockscout.com") -> get("blockscoutDown") + "\n" + error
+        error.contains("api.trongrid.io") && (error.contains("HTTP 403") || error.contains("HTTP 401")) -> get("tronLimited") + "\n" + error
         error.contains("Invalid watch address") -> get("invalidAddress")
         ledgerProblem(error) != null -> get("problem" + ledgerProblem(error)!!.name)
         error.contains("binance") -> get("binanceUnavailable") + "\n" + error
@@ -384,6 +386,9 @@ class Strings(private val language: String) {
             "overBalance" to listOf("超過可用餘額", "超过可用余额", "More than your balance"),
             "available" to listOf("可用", "可用", "Available"),
             "feeNote" to listOf("手續費用 %s 支付，下一步會顯示預估金額。", "手续费用 %s 支付，下一步会显示预估金额。", "Fees are paid in %s. The estimate is shown next."),
+            "tronBusy" to listOf("TronGrid 查詢太頻繁，暫停約 30 秒。這不代表 API key 有問題，稍後再更新即可。", "TronGrid 查询太频繁，暂停约 30 秒。这不代表 API key 有问题，稍后再更新即可。", "TronGrid paused queries for about 30 seconds. Your API key is fine; refresh again shortly."),
+            "blockscoutDown" to listOf("Ethereum 代幣索引 Blockscout 目前拒絕連線。常用代幣已改從鏈上讀取。", "Ethereum 代币索引 Blockscout 目前拒绝连接。常用代币已改从链上读取。", "The Blockscout token index refused the connection. Common tokens are read on-chain instead."),
+            "minorTokens" to listOf("部分沒有報價的代幣還沒讀到，不影響總估值。", "部分没有报价的代币还没读到，不影响总估值。", "Some tokens without a price were not read. The total is unaffected."),
             "priceTime" to listOf("報價時間", "报价时间", "Price timestamp")
         )
     }

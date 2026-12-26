@@ -3,6 +3,8 @@ package io.ledgerlens.app.data
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -15,8 +17,21 @@ class ApiException(val host: String, val status: Int, val apiCode: Int? = null, 
     "$host: HTTP $status" + (retryAfterSeconds?.let { " (retry after ${it}s)" } ?: "")
 )
 
+/** TronGrid states its suspension in the body instead of a Retry-After header. */
+internal fun suspendedSeconds(body: String): Long? = Regex("suspended for (\\d{1,4}) s").find(body)?.groupValues?.get(1)?.toLong()
+
 open class Http(private val client: OkHttpClient = OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS).callTimeout(30, TimeUnit.SECONDS).build()) {
     private val cooldowns = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private val paceMutex = Mutex(); private var nextTronAt = 0L
+    /** TronGrid suspends a key for 30 s after a short burst, so all its queries share one spaced queue. */
+    private suspend fun pace(host: String, keyed: Boolean) {
+        if (host != "api.trongrid.io") return
+        paceMutex.withLock {
+            val wait = (nextTronAt - System.nanoTime()) / 1_000_000
+            if (wait > 0) delay(wait)
+            nextTronAt = System.nanoTime() + (if (keyed) 250L else 600L) * 1_000_000
+        }
+    }
     open suspend fun get(url: String, headers: Map<String,String> = emptyMap()) = request(url, null, headers)
     open suspend fun post(url: String, body: String, headers: Map<String,String> = emptyMap()) = request(url, body, headers)
     /** Submission is attempted once. A timeout is an unknown result, never an automatic second transfer. */
@@ -44,6 +59,7 @@ open class Http(private val client: OkHttpClient = OkHttpClient.Builder().connec
             val wait = (cooldowns[host] ?: 0) - System.currentTimeMillis()
             if (wait > 5_000) throw ApiException(host, 429, retryAfterSeconds = (wait + 999) / 1000)
             if (wait > 0) delay(wait)
+            pace(host, "TRON-PRO-API-KEY" in headers)
             var failure: ApiException? = null
             client.newCall(request).execute().use { response ->
                 val payload = response.body ?: error("$host: empty API response")
@@ -58,6 +74,7 @@ open class Http(private val client: OkHttpClient = OkHttpClient.Builder().connec
                         val at = java.text.SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss zzz", java.util.Locale.US).parse(date)!!.time
                         ((at - System.currentTimeMillis() + 999) / 1000).coerceAtLeast(1)
                     }.getOrNull() }
+                    ?: suspendedSeconds(text)
                 val code = runCatching { JSONObject(text).getInt("code") }.getOrNull()
                 failure = ApiException(host, response.code, code, retryAfter)
                 if (response.code == 429) cooldowns[host] = System.currentTimeMillis() + (retryAfter ?: 2) * 1000

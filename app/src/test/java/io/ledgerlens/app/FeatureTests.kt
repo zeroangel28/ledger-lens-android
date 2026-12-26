@@ -46,6 +46,18 @@ class FeatureTests {
         assertEquals("12,338.58", io.ledgerlens.app.ui.shortRate(BigDecimal("12338.57707509881"))); assertEquals("3.45", io.ledgerlens.app.ui.shortRate(BigDecimal("3.448745910577972")))
         assertEquals("0.291", io.ledgerlens.app.ui.shortRate(BigDecimal("0.2908091123330715")))
     }
+    @Test fun tokenNamesSurviveRestartAndUnpricedGapsKeepTheTotalComplete() = runBlocking {
+        val tron = account(Chain.TRON); val data = """{"data":[{"balance":1000000,"trc20":[],"assetV2":[{"key":"1000","value":12}]}]}"""
+        val first = ChainBalances(FakeHttp { url, _ -> if (url.contains("/v1/")) data else """{"name":"54657374","abbr":"54","precision":1}""" })
+        assertTrue(first.fetch(tron, Preferences()).complete)
+        val saved = EncryptedStore.decode(EncryptedStore.encode(PortfolioState(tokenMeta = first.tokenCache))).tokenMeta; assertEquals(first.tokenCache, saved)
+        val again = FakeHttp { _, _ -> data }; assertTrue(ChainBalances(again, saved).fetch(tron, Preferences()).complete); assertEquals(1, again.calls.size)
+        val gap = ChainBalances(FakeHttp { url, _ -> if (url.contains("/v1/")) data else throw ApiException("api.trongrid.io", 429) }).fetch(tron, Preferences())
+        val quoted = gap.copy(assets = gap.assets.map { it.copy(quote = Quote(BigDecimal.ONE, QuoteState.LIVE, 1)) })
+        assertTrue(PortfolioState(listOf(tron), mapOf(tron.id to quoted)).valuationComplete); assertFalse(PortfolioState(listOf(tron), mapOf(tron.id to quoted.copy(warning = "x"))).valuationComplete)
+        assertEquals(30L, suspendedSeconds("exceeds the frequency limit(500), and the query server is suspended for 30 s")); assertNull(suspendedSeconds("{}"))
+        assertFalse(Strings("zh-TW").explain("api.trongrid.io: HTTP 429").contains("有效的"))
+    }
     @Test fun lockHonoursGracePeriodAndClockProblems() {
         assertFalse(shouldLock(false, 0, 999_999_999, 0)); assertFalse(shouldLock(true, null, 5, 0))
         assertTrue(shouldLock(true, 100, 100, 0)); assertFalse(shouldLock(true, 0, 299_999, 5)); assertTrue(shouldLock(true, 0, 300_000, 5)); assertTrue(shouldLock(true, 500, 100, 5))
@@ -102,7 +114,7 @@ class FeatureTests {
             body.contains(ETH_USDT) -> """{"result":"0x${"5f5e100".padStart(64, '0')}"}"""
             else -> """{"result":"0x${"0".repeat(64)}"}""" } }
         val s = ChainBalances(http).fetch(eth, Preferences()); val usdt = s.assets.single { it.contract == ETH_USDT }
-        assertEquals(BigDecimal("100.000000"), usdt.quantity); assertTrue(canTransfer(usdt)); assertFalse(s.complete)
+        assertEquals(BigDecimal("100.000000"), usdt.quantity); assertTrue(canTransfer(usdt)); assertFalse(s.complete); assertNull(s.warning); assertNotNull(s.minor)
     }
     @Test fun zeroTokensOnlyAppearWhenTheyReplaceAHolding() {
         val a = account(Chain.ETH); val zero = Asset("x", a.id, Chain.ETH, "DAI", "DAI", BigDecimal.ZERO, "0xdai", 18)

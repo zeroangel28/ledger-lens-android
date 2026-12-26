@@ -126,7 +126,7 @@ class DataRecoveryTests {
         val snapshot = ChainBalances(http).fetch(account(Chain.TRON), Preferences())
         assertEquals(listOf("TRX", "USDT"), snapshot.assets.map { it.symbol })
         assertFalse(snapshot.complete)
-        assertNotNull(snapshot.warning)
+        assertNull(snapshot.warning); assertNotNull(snapshot.minor)
     }
 
     @Test fun tronCachesMetadataWithoutCachingBalancesAndTrimsApiKey() = runBlocking {
@@ -158,7 +158,7 @@ class DataRecoveryTests {
         assertEquals(listOf("TRX", "USDT"), snapshot.assets.map { it.symbol })
         assertEquals(2, http.urls.size)
         assertFalse(snapshot.complete)
-        assertTrue(snapshot.warning!!.contains("HTTP 429"))
+        assertTrue(snapshot.minor!!.contains("HTTP 429"))
     }
 
     @Test fun partialDiscoveryPreservesOldTokenAndManualHiding() {

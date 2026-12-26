@@ -362,6 +362,7 @@ internal fun explorerUrl(r: TransferRecord) = when (r.chain) { Chain.BTC -> "htt
         }
         snap?.error?.let { Notice(s["syncError"] + "\n" + s.explain(it), Icons.Outlined.CloudOff) }
         snap?.warning?.let { Notice(s["partialSync"] + "\n" + s.explain(it), Icons.Outlined.Info) }
+        snap?.minor?.let { Notice(s["minorTokens"] + "\n" + s.explain(it), Icons.Outlined.Info) }
         if (snap?.scanLimited == true) Notice(s["scanLimited"], Icons.Outlined.Info)
         DetailLine(s["balanceTime"], timestamp(snap?.at))
         if (!a.watchOnly) Advanced(s) { Text(s["path"] + " · m/" + a.path, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) }

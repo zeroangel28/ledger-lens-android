@@ -26,10 +26,11 @@ import java.math.BigInteger
 
 class PortfolioViewModel(app: Application): AndroidViewModel(app) {
     private val store = EncryptedStore(app)
-    private val http = Http(); private val balances = ChainBalances(http)
+    private val http = Http()
     private var storageLocked = false
     private val initial = try { store.load() } catch (e: Exception) { storageLocked = true; PortfolioState(message = "Encrypted portfolio cannot be opened. Data has not been overwritten.") }
     private val prices = BinancePrices(http, initial.spotMarkets)
+    private val balances = ChainBalances(http, initial.tokenMeta)
     private val mutableState = MutableStateFlow(initial)
     val state = mutableState.asStateFlow()
     private val saveMutex = Mutex()
@@ -313,7 +314,7 @@ class PortfolioViewModel(app: Application): AndroidViewModel(app) {
                 }
             }
         }
-        mutableState.update { it.copy(spotMarkets = prices.cache, updatedAt = System.currentTimeMillis()) }
+        mutableState.update { it.copy(spotMarkets = prices.cache, tokenMeta = balances.tokenCache, updatedAt = System.currentTimeMillis()) }
         persist()
     }
     fun updatePreferences(p: Preferences) {
