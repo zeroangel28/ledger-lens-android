@@ -4,7 +4,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -117,12 +116,15 @@ private const val SETTINGS = 2
     var receiving by rememberSaveable { mutableStateOf<String?>(null) }
     var receivingAsset by rememberSaveable { mutableStateOf<String?>(null) }
     var historyOpen by rememberSaveable { mutableStateOf(false) }
+    // The preview never covers real accounts: the first one ends it, and removing the last one does not bring it back.
+    val previewing = preview && state.accounts.isEmpty()
+    LaunchedEffect(state.accounts.isEmpty()) { if (preview && state.accounts.isNotEmpty()) { preview = false; tab = HOME } }
     // The refresh button depends on what the activity page shows. Leaving the page resets the choice.
-    var activityKind by rememberSaveable(tab) { mutableStateOf("all") }
-    var activityChain by rememberSaveable(tab) { mutableStateOf<String?>(null) }
-    val shown = if (preview) demoState().copy(preferences = state.preferences) else state
+    var activityKind by rememberSaveable(tab, previewing) { mutableStateOf("all") }
+    var activityChain by rememberSaveable(tab, previewing) { mutableStateOf<String?>(null) }
+    val shown = if (previewing) demoState().copy(preferences = state.preferences) else state
     val destinations = listOf(Triple(HOME, "overview", Icons.Outlined.AccountBalanceWallet), Triple(ACTIVITY, "activity", Icons.Outlined.Receipt), Triple(ACCOUNTS, "accounts", Icons.Outlined.Key), Triple(SETTINGS, "settings", Icons.Outlined.Settings))
-    LaunchedEffect(tab) { if (tab == ACTIVITY) features.receipts(false) }
+    LaunchedEffect(tab, previewing) { if (tab == ACTIVITY && !previewing) features.receipts(false) }
     LaunchedEffect(connection) { if (connection != null) connect = false }
     BackHandler(tab != HOME) { if (tab == SETTINGS && settingsPage != null) settingsPage = null else tab = HOME }
     fun openReceive(asset: Asset) { receiving = asset.accountId; receivingAsset = asset.id }
@@ -133,22 +135,22 @@ private const val SETTINGS = 2
                 actions = {
                     if (tab == HOME) {
                         IconButton(onClick = { onPreferences(state.preferences.copy(privacy = !state.preferences.privacy)) }) { Icon(if (state.preferences.privacy) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility, s[if (state.preferences.privacy) "reveal" else "private"]) }
-                        IconButton(onClick = { if (state.accounts.isEmpty()) onPrices() else onRefresh() }, enabled = !state.busy && (state.accounts.isEmpty() || state.accounts.any { state.balanceWork[it.id] != BalanceStage.MAIN })) { Icon(Icons.Outlined.Refresh, s["refreshAll"]) }
+                        IconButton(onClick = { if (state.accounts.isEmpty()) onPrices() else onRefresh() }, enabled = !previewing && !state.busy && (state.accounts.isEmpty() || state.accounts.any { state.balanceWork[it.id] != BalanceStage.MAIN })) { Icon(Icons.Outlined.Refresh, s["refreshAll"]) }
                     }
                     if (tab == ACTIVITY) {
                         val can = activityRefresh(state, activityKind, activityChain)
-                        IconButton(onClick = { if (can.transfers) onStatus(); if (can.receipts) features.receipts(true) }, enabled = can.transfers || can.receipts) { Icon(Icons.Outlined.Refresh, s["checkStatus"]) }
+                        IconButton(onClick = { if (can.transfers) onStatus(); if (can.receipts) features.receipts(true) }, enabled = !previewing && (can.transfers || can.receipts)) { Icon(Icons.Outlined.Refresh, s["checkStatus"]) }
                     }
                 })
             if (state.busy || BalanceStage.MAIN in state.balanceWork.values) LinearProgressIndicator(Modifier.fillMaxWidth())
         } },
         bottomBar = { NavigationBar { destinations.forEach { (id, key, icon) ->
             NavigationBarItem(selected = tab == id, onClick = {
-                if (id == HOME && tab != id) onMarketOpened()
+                if (id == HOME && tab != id && !previewing) onMarketOpened()
                 if (id == SETTINGS) settingsPage = null
                 tab = id
             }, icon = {
-                val waiting = if (id == ACTIVITY) state.transfers.count { it.status in unresolved } else 0
+                val waiting = if (id == ACTIVITY) shown.transfers.count { it.status in unresolved } else 0
                 if (waiting > 0) BadgedBox(badge = { Badge { Text("$waiting") } }) { Icon(icon, null) } else Icon(icon, null)
             }, label = { Text(s[key]) })
         } } }
@@ -156,10 +158,11 @@ private const val SETTINGS = 2
         Box(Modifier.padding(padding).fillMaxSize(), contentAlignment = Alignment.TopCenter) {
             val page = Modifier.widthIn(max = 840.dp).fillMaxWidth()
             when (tab) {
-                HOME -> Home(shown, s, preview, page, onPreview = { preview = !preview }, onAdd = { adding = true }, onHistory = { historyOpen = true; onHistory() }, onPick = { picking = it },
-                    onAsset = { assetId = it.id }, onSources = { settingsPage = "Data"; tab = SETTINGS }, onAllocation = { allocationOpen = true })
-                ACTIVITY -> Activity(state, s, preview, page, activityKind, { activityKind = it }, activityChain, { activityChain = it }, { settingsPage = "Data"; tab = SETTINGS }, { receiptId = it.id }) { txid = it.txid }
-                ACCOUNTS -> Accounts(state, s, page, { adding = true }) { accountId = it.id }
+                // A chain picked in the preview must not hide the first real account.
+                HOME -> key(previewing) { Home(shown, s, previewing, page, onPreview = { preview = !preview }, onAdd = { adding = true }, onHistory = { historyOpen = true; onHistory() }, onPick = { picking = it },
+                    onAsset = { assetId = it.id }, onSources = { settingsPage = "Data"; tab = SETTINGS }, onAllocation = { allocationOpen = true }) }
+                ACTIVITY -> Activity(shown, s, previewing, { preview = false }, page, activityKind, { activityKind = it }, activityChain, { activityChain = it }, { settingsPage = "Data"; tab = SETTINGS }, { receiptId = it.id }) { txid = it.txid }
+                ACCOUNTS -> Accounts(shown, s, previewing, { preview = false }, page, { adding = true }) { accountId = it.id }
                 else -> Settings(settingsPage, { settingsPage = it }, state.preferences, s, onPreferences, page, sources, features.checkSources) {
                     PriceAlertSettingsPanel(priceAlerts, s, onPriceAlerts, onTestNotification, onNotificationSettings, backgroundHealth, onBatterySettings, onBatteryOptimizationSettings, onBackgroundTest)
                 }
@@ -169,15 +172,18 @@ private const val SETTINGS = 2
     if (historyOpen) ModalBottomSheet(onDismissRequest = { historyOpen = false }) {
         Column(Modifier.padding(16.dp).verticalScroll(rememberScrollState())) { HistoryChartCard(history, state.preferences.privacy, s, onHistory) }
     }
-    if (allocationOpen) ModalBottomSheet(onDismissRequest = { allocationOpen = false }) { AllocationSheet(shown, s) }
+    if (allocationOpen) ModalBottomSheet(onDismissRequest = { allocationOpen = false }) {
+        if (previewing) Box(Modifier.padding(horizontal = 24.dp).padding(bottom = 16.dp)) { Notice(s["demoNotice"], Icons.Outlined.Info) }
+        AllocationSheet(shown, s)
+    }
     shown.assets.find { it.id == assetId }?.let { asset ->
-        AssetScreen(asset, shown, s, preview, { assetId = null }, { onSend(asset.id) }, { openReceive(asset) }, { onHide(asset.id) }, { receiptId = it.id }) { txid = it.txid }
+        AssetScreen(asset, shown, s, previewing, { assetId = null }, { onSend(asset.id) }, { openReceive(asset) }, { onHide(asset.id) }, { receiptId = it.id }) { txid = it.txid }
     }
-    state.accounts.find { it.id == accountId }?.let { a ->
-        AccountScreen(a, state, s, preview, { accountId = null }, { receiving = a.id; receivingAsset = null }, { features.rename(a.id, it) }) { onRemove(a.id); accountId = null }
+    shown.accounts.find { it.id == accountId }?.let { a ->
+        AccountScreen(a, shown, s, previewing, { accountId = null }, { receiving = a.id; receivingAsset = null }, { features.rename(a.id, it) }) { onRemove(a.id); accountId = null }
     }
-    state.transfers.find { it.txid == txid }?.let { TransferDetail(it, s, state.preferences.privacy) { txid = null } }
-    state.receipts.values.firstNotNullOfOrNull { log -> log.rows.find { it.id == receiptId } }?.let { ReceiptDetail(it, state, s, preview) { receiptId = null } }
+    shown.transfers.find { it.txid == txid }?.let { TransferDetail(it, s, state.preferences.privacy, previewing) { txid = null } }
+    shown.receipts.values.firstNotNullOfOrNull { log -> log.rows.find { it.id == receiptId } }?.let { ReceiptDetail(it, shown, s, previewing) { receiptId = null } }
     picking?.let { mode -> PickAsset(mode, state, s, { picking = null }) { asset -> picking = null; if (mode == "send") onSend(asset.id) else openReceive(asset) } }
     if (connect) ModalBottomSheet(onDismissRequest = { if (!state.busy) connect = false }) { ConnectionPanel(state, devices, connection, s, onUsb, onScan, onBle, onDisconnect) }
     if (!connect) {
@@ -235,7 +241,7 @@ private fun inCurrency(value: BigDecimal, state: PortfolioState): String {
     }
 }
 @Composable private fun ChainChips(selected: String?, s: Strings, onSelect: (String?) -> Unit) {
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         FilterChip(selected = selected == null, onClick = { onSelect(null) }, label = { Text(s["all"]) })
         Chain.entries.forEach { c -> FilterChip(selected = selected == c.name, onClick = { onSelect(c.name) }, label = { Text(c.title) }) }
     }
@@ -398,7 +404,7 @@ private fun inCurrency(value: BigDecimal, state: PortfolioState): String {
     val account = state.accounts.find { it.id == r.accountId }?.name?.takeIf { state.accounts.count { a -> a.chain == r.chain } > 1 }
     ListRow(s["received"] + " " + tokenLabel(r.symbol, s), listOfNotNull(s["unverified"].takeIf { !r.verified }, r.chain.title.takeIf { r.contract != null }, unnamedContract(r.symbol, r.contract), account, receivedAt(r.at)).joinToString(" · "), onClick, { if (r.verified) Coin(r.symbol, r.chain) else UnknownCoin() }, if (state.preferences.privacy) "••••" else "+" + groupDigits(shortQuantity(BigDecimal(r.amount))), alert = !r.verified)
 }
-@Composable private fun Activity(state: PortfolioState, s: Strings, preview: Boolean, modifier: Modifier, kind: String, onKind: (String) -> Unit, chain: String?, onChain: (String?) -> Unit, onSources: () -> Unit, onReceipt: (Receipt) -> Unit, onOpen: (TransferRecord) -> Unit) {
+@Composable private fun Activity(state: PortfolioState, s: Strings, preview: Boolean, onPreview: () -> Unit, modifier: Modifier, kind: String, onKind: (String) -> Unit, chain: String?, onChain: (String?) -> Unit, onSources: () -> Unit, onReceipt: (Receipt) -> Unit, onOpen: (TransferRecord) -> Unit) {
     var unverified by rememberSaveable { mutableStateOf(false) }
     val sent = if (kind == "received") emptyList() else state.transfers.filter { chain == null || it.chain.name == chain }
     val accounts = state.accounts.filter { chain == null || it.chain.name == chain }
@@ -410,6 +416,7 @@ private fun inCurrency(value: BigDecimal, state: PortfolioState): String {
     val (known, unknown) = (if (kind == "sent") emptyList() else logs.flatMap { it.rows }).partition { it.verified }
     val rows = (sent.map { it.createdAt to it as Any } + (if (unverified) known + unknown else known).map { it.at to it as Any }).sortedByDescending { it.first }.map { it.second }
     LazyColumn(modifier, contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp)) {
+        if (preview) item { DemoBanner(s, onPreview) }
         item { SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
             val kinds = listOf("all" to "all", "received" to "received", "sent" to "sent")
             kinds.forEachIndexed { i, (id, label) -> SegmentedButton(selected = kind == id, onClick = { onKind(id) }, shape = SegmentedButtonDefaults.itemShape(i, kinds.size), modifier = Modifier.heightIn(min = 48.dp)) { Text(s[label]) } }
@@ -419,7 +426,7 @@ private fun inCurrency(value: BigDecimal, state: PortfolioState): String {
             if (keyNeeded) item { Surface(onClick = onSources, color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(12.dp), modifier = Modifier.padding(vertical = 8.dp)) {
                 Row(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) { Icon(Icons.Outlined.Key, null, tint = LocalLensColors.current.warning); Column { Text(s["receiptKeyNeeded"]); Text(s["receiptKeyOpen"], color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge) } }
             } }
-            if (failed.isNotEmpty()) item { Box(Modifier.padding(vertical = 8.dp)) { FailureNotice(s["receiptError"] + failed.chainTitles(), failed.mapNotNull { state.receipts[it.id]?.error }, s["receiptRetry"], s, state.preferences.privacy) } }
+            if (failed.isNotEmpty()) item { Box(Modifier.padding(vertical = 8.dp)) { FailureNotice(s["receiptError"] + failed.chainTitles(), failed.mapNotNull { state.receipts[it.id]?.error }, s[if (failed.any { a -> state.receipts[a.id]?.let { it.at > 0 } == true }) "receiptRetry" else "newReceiptRetry"], s, state.preferences.privacy) } }
             val visibleWork = working.filter { receiptsAvailable(it.chain, state.preferences) }
             if (visibleWork.isNotEmpty()) item { LoadingLine(s["receiptLoading"] + visibleWork.chainTitles()) }
             if (unchecked) item { Text(s["receiptNotChecked"], Modifier.padding(vertical = 8.dp)) }
@@ -439,10 +446,11 @@ private fun inCurrency(value: BigDecimal, state: PortfolioState): String {
 }
 @Composable private fun ReceiptDetail(r: Receipt, state: PortfolioState, s: Strings, preview: Boolean, onClose: () -> Unit) {
     val clipboard = LocalClipboardManager.current; val uri = LocalUriHandler.current; var copied by remember { mutableStateOf(false) }
-    TransferWindow(s["received"] + " " + r.symbol, s, false, onClose) {
-        Column { FitText(if (state.preferences.privacy) "••••" else "+${groupDigits(r.amount)} ${r.symbol}", style = MaterialTheme.typography.headlineSmall); Text(s["shortCONFIRMED"], color = LocalLensColors.current.success) }
+    TransferWindow(s["received"] + " " + tokenLabel(r.symbol, s), s, false, onClose) {
+        Column { FitText(if (state.preferences.privacy) "••••" else "+${groupDigits(r.amount)} ${tokenLabel(r.symbol, s)}", style = MaterialTheme.typography.headlineSmall); Text(s["shortCONFIRMED"], color = LocalLensColors.current.success) }
+        if (preview) Notice(s["demoNotice"], Icons.Outlined.Info)
         if (!r.verified) Notice(s["unverifiedHint"], Icons.Outlined.WarningAmber)
-        Column { DetailLine(s["receivedAt"], receivedAt(r.at)); DetailLine(s["network"], r.chain.title + " · Mainnet"); DetailLine(s["accounts"], state.accounts.find { it.id == r.accountId }?.name.orEmpty()) }
+        Column { DetailLine(s["receivedAt"], receivedAt(r.at)); DetailLine(s["network"], r.chain.title); DetailLine(s["accounts"], state.accounts.find { it.id == r.accountId }?.name.orEmpty()) }
         Text(s["sender"], style = MaterialTheme.typography.labelLarge)
         if (r.sender == null) Text(s["senderUnknown"]) else {
             state.accounts.find { it.chain == r.chain && it.address == r.sender }?.let { Text(s["senderOwn"] + it.name) }
@@ -452,22 +460,23 @@ private fun inCurrency(value: BigDecimal, state: PortfolioState): String {
         }
         r.contract?.let { Advanced(s) { Text(s["contract"], style = MaterialTheme.typography.labelLarge); Text(it, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) } }
         Text(s["txId"], style = MaterialTheme.typography.labelLarge); Text(r.txid, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (!preview) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             OutlinedButton(onClick = { clipboard.setText(AnnotatedString(r.txid)); copied = true }, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) { Text(s[if (copied) "copied" else "copyTxid"]) }
             OutlinedButton(onClick = { runCatching { uri.openUri(explorerUrl(r.chain, r.txid)) } }, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) { Text(s["openExplorer"]) }
         }
     }
 }
-@Composable private fun TransferDetail(r: TransferRecord, s: Strings, privacy: Boolean, onClose: () -> Unit) {
+@Composable private fun TransferDetail(r: TransferRecord, s: Strings, privacy: Boolean, preview: Boolean = false, onClose: () -> Unit) {
     val clipboard = LocalClipboardManager.current; val uri = LocalUriHandler.current; var copied by remember { mutableStateOf(false) }
     TransferWindow(s["send"] + " " + r.symbol, s, false, onClose) {
         Column { FitText(if (privacy) "••••" else "−${groupDigits(r.amount)} ${r.symbol}", style = MaterialTheme.typography.headlineSmall); Text(s["tx" + r.status.name], color = when (r.status) { TransferStatus.FAILED -> MaterialTheme.colorScheme.error; TransferStatus.CONFIRMED -> LocalLensColors.current.success; else -> LocalLensColors.current.warning }) }
+        if (preview) Notice(s["demoNotice"], Icons.Outlined.Info)
         if (r.status in unresolved) Notice(s["doNotResend"], Icons.Outlined.HourglassTop)
         r.error?.let { Text(s.explain(it), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-        Column { DetailLine(s["sentAt"], timestamp(r.createdAt)); DetailLine(s["network"], r.chain.title + " · Mainnet") }
+        Column { DetailLine(s["sentAt"], timestamp(r.createdAt)); DetailLine(s["network"], r.chain.title) }
         Text(s["recipient"], style = MaterialTheme.typography.labelLarge); Text(r.recipient, fontFamily = FontFamily.Monospace)
         Text(s["txId"], style = MaterialTheme.typography.labelLarge); Text(r.txid, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (!preview) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             OutlinedButton(onClick = { clipboard.setText(AnnotatedString(r.txid)); copied = true }, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) { Text(s[if (copied) "copied" else "copyTxid"]) }
             OutlinedButton(onClick = { runCatching { uri.openUri(explorerUrl(r)) } }, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) { Text(s["openExplorer"]) }
         }
@@ -476,9 +485,10 @@ private fun inCurrency(value: BigDecimal, state: PortfolioState): String {
 internal fun explorerUrl(r: TransferRecord) = explorerUrl(r.chain, r.txid)
 internal fun explorerUrl(chain: Chain, txid: String) = when (chain) { Chain.BTC -> "https://mempool.space/tx/"; Chain.ETH -> "https://etherscan.io/tx/"; Chain.TRON -> "https://tronscan.org/#/transaction/"; Chain.ADA -> "https://cardanoscan.io/transaction/" } + txid
 
-@Composable private fun Accounts(state: PortfolioState, s: Strings, modifier: Modifier, onAdd: () -> Unit, onOpen: (Account) -> Unit) {
+@Composable private fun Accounts(state: PortfolioState, s: Strings, preview: Boolean, onPreview: () -> Unit, modifier: Modifier, onAdd: () -> Unit, onOpen: (Account) -> Unit) {
     LazyColumn(modifier, contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp)) {
-        if (state.accounts.isEmpty()) item { EmptyAccounts(s, onAdd) }
+        if (preview) item { DemoBanner(s, onPreview) }
+        if (state.accounts.isEmpty()) item { EmptyAccounts(s) }
         items(state.accounts, key = { it.id }) { a ->
             val snap = state.snapshots[a.id]; val stage = state.balanceWork[a.id]; val problem = stage != BalanceStage.MAIN && (snap?.error != null || snap?.warning != null)
             val status = when { stage == BalanceStage.MAIN -> s["balanceLoading"]; problem -> s["accountPartial"]; (snap?.at ?: 0L) == 0L -> s["unknownBalance"]; else -> s["balanceAt"] + " " + timestamp(snap?.at) }
