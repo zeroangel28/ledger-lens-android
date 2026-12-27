@@ -6,10 +6,12 @@ import android.view.KeyEvent
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -114,6 +116,20 @@ class FitTextUiTest {
         val all = compose.drawn().associateBy { it.text }
         all.getValue(huge).let { assertTrue(it.lines.size > 1); assertEquals(huge, it.lines.joinToString("")); assertEquals(10f, it.size, 0.01f); assertFalse(it.cut) }
         for (text in listOf("99,999,999,999.123456 TRX", "NT$ 999,999,999,999", "44,999,999,999.123456 ADA")) all.getValue(text).let { assertTrue(it.lines.toString(), it.lines.dropLast(1).all { line -> line.endsWith(" ") }); assertTrue(it.size >= 10f) }
+    }
+    @Test fun aSingleLineStaysInItsFrameWhateverItSays() {
+        var phone by mutableStateOf(phones.first()); var shown by mutableStateOf("")
+        compose.setContent { Phone(phone.first, phone.second) { Column(Modifier.padding(24.dp)) { listOf(MaterialTheme.typography.labelLarge, MaterialTheme.typography.headlineSmall, MaterialTheme.typography.bodyLarge).forEachIndexed { i, style ->
+            Box(Modifier.testTag("frame$i")) { FitText(shown, style = style, singleLine = true) } } } } }
+        fun frames() = (0..2).map { compose.onNodeWithTag("frame$it").fetchSemanticsNode() }
+        for (p in phones) {
+            compose.runOnIdle { phone = p; shown = "" }; val empty = frames().map { it.positionInRoot to it.size.height }
+            for (text in listOf("餘額尚未取得", "部分估值 · 正在查詢餘額…", "Partial estimate · Checking balance…", "0 BTC", "12,345.123456789012345678 ETH", "99,999,999,999.123456 TRX", "NT$ 999,999,999,999")) {
+                compose.runOnIdle { shown = text }; assertEquals("$p $text", empty, frames().map { it.positionInRoot to it.size.height })
+                val texts = compose.onAllNodesWithText(text, useUnmergedTree = true).fetchSemanticsNodes(); assertEquals(3, texts.size); assertNumbersWhole("$p")
+                for ((frame, inner) in frames().zip(texts)) { val top = inner.positionInRoot.y - frame.positionInRoot.y; assertTrue("$p $text $top ${inner.size} ${frame.size}", top >= -1f && top + inner.size.height <= frame.size.height + 1) }
+            }
+        }
     }
     @Test fun usualAmountsKeepTheirSizeAndPlace() {
         compose.setContent { Phone(411, 1f) { Column { ListRow("BTC", "Bitcoin · 62,000 USDT", {}, end = "9,734,625.17 USDT", endSub = "157.010083 BTC"); DetailLine("1 ETH", "6,666.67 ADA", amount = true); FitText("12,345.67 USDT", singleLine = true) } } }

@@ -20,7 +20,8 @@ class AccountBalanceUiTest {
     private fun token(i: Int, quote: Quote?, quantity: String = "$i", contract: String = "C$i") = Asset("t:$contract", "t", Chain.TRON, "TOKEN$i", "Token $i", BigDecimal(quantity), contract, 6, quote)
     private val usdt = Asset("t:usdt", "t", Chain.TRON, "USDT", "Tether USD", BigDecimal("900"), "usdt", 6, price("1"))
     private fun holding(a: Account, vararg assets: Asset, edit: AccountSnapshot.() -> AccountSnapshot = { this }) = PortfolioState(listOf(a), mapOf(a.id to AccountSnapshot(assets.toList(), at = at).edit()))
-    private val funded = holding(btc, coin(btc, "1234.5678", price("50000"))); private val never = holding(btc, nativePlaceholder(btc)) { copy(at = 0, complete = false) }
+    private val funded = holding(btc, coin(btc, "1234.5678", price("50000"))); private val waiting = holding(btc, nativePlaceholder(btc)) { copy(at = 0, complete = false) }
+    private val never = holding(btc, nativePlaceholder(btc)) { copy(at = 0, complete = false, error = "Read timed out", lastAttemptAt = at) }
     private val failed = holding(btc, coin(btc, "1234.5678", price("50000", QuoteState.STALE))) { copy(error = "Read timed out") }
     private fun PortfolioState.working(stage: BalanceStage) = copy(balanceWork = accounts.associate { it.id to stage })
     private fun PortfolioState.private() = copy(preferences = preferences.copy(privacy = true))
@@ -47,7 +48,8 @@ class AccountBalanceUiTest {
         assertEquals(listOf("Bitcoin · 正在查詢餘額…", "61,728,390.00 USDT", "1,234.5678 BTC"), row(funded.working(BalanceStage.MAIN)))
         assertEquals(listOf("Bitcoin · 沒有完整更新 · $time · 部分估值", "61,728,390.00 USDT", "1,234.5678 BTC"), row(failed))
         assertEquals(listOf("Bitcoin", "正在查詢餘額…"), row(never.working(BalanceStage.MAIN)))
-        assertEquals(listOf("Bitcoin · 沒有完整更新", "餘額尚未取得"), row(never.copy(snapshots = mapOf("b" to never.snapshots.getValue("b").copy(error = "Read timed out", lastAttemptAt = at)))))
+        assertEquals(listOf("Bitcoin · 沒有完整更新", "餘額尚未取得"), row(never))
+        assertEquals(listOf("Bitcoin", "正在查詢餘額…"), row(waiting))
         assertEquals(listOf("TRON · $time", "900.00 USDT", "0 TRX"), row(holding(tron, coin(tron, "0", price("0.3")), usdt)))
         assertEquals(listOf("TRON · $time · 其他代幣讀取中", "900.00 USDT", "0 TRX"), row(holding(tron, coin(tron, "0", price("0.3")), usdt).working(BalanceStage.TOKENS)))
         assertEquals("900.00 USDT", row(holding(tron, coin(tron, "0", price("0.3")), usdt.copy(hidden = true)))[1])
@@ -55,10 +57,11 @@ class AccountBalanceUiTest {
     @Test fun detailsShowTheSameNumbersAndKeepOldOnesWhenAnUpdateFails() {
         start(funded); open(btc)
         assertTrue(texts().containsAll(listOf("估值", "61,728,390.00 USDT", "1,234.5678 BTC")))
-        compose.runOnIdle { shown = funded.working(BalanceStage.MAIN) }; assertTrue(texts().containsAll(listOf("正在查詢餘額…", "61,728,390.00 USDT", "1,234.5678 BTC")))
+        compose.runOnIdle { shown = funded.working(BalanceStage.MAIN) }; assertTrue(texts().containsAll(listOf("估值 · 正在查詢餘額…", "61,728,390.00 USDT", "1,234.5678 BTC")))
         compose.runOnIdle { shown = failed }; assertTrue(texts().containsAll(listOf("部分估值", "61,728,390.00 USDT", "1,234.5678 BTC", time.removePrefix("餘額 "))))
         compose.runOnIdle { shown = holding(btc, coin(btc, "1234.5678", null)) }; texts().let { assertTrue("1,234.5678 BTC" in it); assertFalse("估值" in it || "0.00 USDT" in it) }
-        compose.runOnIdle { shown = never }; texts().let { all -> assertTrue(all.any { it == "餘額尚未取得" || it == "正在查詢餘額…" }); assertTrue(all.none { it.contains("0 BTC") || it.contains("0.00") }) }
+        compose.runOnIdle { shown = never }; texts().let { all -> assertTrue("餘額尚未取得" in all && "正在查詢餘額…" !in all); assertTrue(all.none { it.contains("0 BTC") || it.contains("0.00") }) }
+        compose.runOnIdle { shown = waiting }; texts().let { assertTrue("正在查詢餘額…" in it && "餘額尚未取得" !in it) }
         compose.runOnIdle { shown = never.private() }; assertEquals(4, texts().count { it == "••••" })
         compose.onAllNodesWithText("Mainnet", substring = true).assertCountEquals(0)
     }
@@ -90,7 +93,7 @@ class AccountBalanceUiTest {
     }
     @Test fun renameAndRemoveStayInPlaceInEveryStateAndSize() {
         start(funded)
-        val states = mapOf("done" to funded, "loading" to funded.working(BalanceStage.MAIN), "failed" to failed, "never" to never, "never loading" to never.working(BalanceStage.MAIN), "no price" to holding(btc, coin(btc, "1234.5678", null)),
+        val states = mapOf("done" to funded, "loading" to funded.working(BalanceStage.MAIN), "failed" to failed, "never" to never, "waiting" to waiting, "never loading" to never.working(BalanceStage.MAIN), "no price" to holding(btc, coin(btc, "1234.5678", null)),
             "zero" to holding(btc, coin(btc, "0", price("50000"))), "huge" to holding(btc, coin(btc, "20999999.12345678", price("104250.12"))), "private" to funded.private())
         for (p in listOf(411 to 1f, 411 to 2f, 320 to 1f, 320 to 2f)) {
             compose.runOnIdle { phone = p; shown = funded }; accounts(); open(btc)

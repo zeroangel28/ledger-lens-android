@@ -250,9 +250,9 @@ private val amountColumn = 180.dp
 @Composable private fun amountFitsBeside(title: String, below: AnnotatedString, end: String, endSub: String?, room: Dp): Boolean {
     val fitter = rememberTextFitter(); val density = LocalDensity.current; val big = MaterialTheme.typography.titleMedium; val small = MaterialTheme.typography.bodySmall
     return remember(title, below, end, endSub, room, fitter, big, small) { with(density) {
-        val texts = listOfNotNull(AnnotatedString(end) to big, endSub?.let { AnnotatedString(it) to small })
-        val left = (room - 12.dp).toPx() - minOf(amountColumn.toPx(), texts.maxOf { (text, style) -> fitter.width(text, style) })
-        texts.all { (text, style) -> fitter.fits(text, style, amountColumn.toPx()) } && fitter.fitsAsIs(AnnotatedString(title), big, left) && fitter.fits(below, small, left)
+        val texts = listOfNotNull(AnnotatedString(end) to big, endSub?.let { AnnotatedString(it) to small }); val column = amountColumn.toPx()
+        val widest = texts.maxOf { (text, style) -> fitter.width(text, style) }; val left = (room - 12.dp).toPx() - minOf(column, widest)
+        (widest <= column || texts.all { (text, style) -> fitter.fits(text, style, column) }) && fitter.fitsAsIs(AnnotatedString(title), big, left) && fitter.fits(below, small, left)
     } }
 }
 @Composable private fun ChainChips(selected: String?, s: Strings, onSelect: (String?) -> Unit) {
@@ -510,13 +510,13 @@ internal fun explorerUrl(chain: Chain, txid: String) = when (chain) { Chain.BTC 
     LazyColumn(modifier, contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp)) {
         if (state.accounts.isEmpty()) item { EmptyAccounts(s, onAdd) }
         items(state.accounts, key = { it.id }) { a ->
-            val snap = state.snapshots[a.id]; val stage = state.balanceWork[a.id]; val problem = stage != BalanceStage.MAIN && (snap?.error != null || snap?.warning != null)
+            val snap = state.snapshots[a.id]; val reading = state.readingBalance(a.id); val problem = !reading && (snap?.error != null || snap?.warning != null)
             val privacy = state.preferences.privacy; val value = state.accountValue(a.id); val missing = state.missingBalance(a.id, s)
             val coins = nativeAsset(a, state).takeIf { it.balanceKnown }?.let { groupDigits(shortQuantity(it.quantity)) + " " + it.symbol }
             val amounts = if (privacy) listOf("••••", "••••") else accountAmounts(a, value, coins, missing, state).ifEmpty { listOf(missing) }
             val at = snap?.at?.takeIf { it > 0 }?.let { s["balanceAt"] + " " + timestamp(it) }
-            val status = (if (stage == BalanceStage.MAIN) listOf(s["balanceLoading"]) else if (problem) listOf(s["accountPartial"], at) else listOf(at ?: missing)).filter { it != amounts.first() }
-            ListRow(a.name, (listOf(a.chain.title, s["watchTag"].takeIf { a.watchOnly }) + status + listOf(s["acctPartial"].takeIf { value.total != null && value.partial }, s["tokensLoadingShort"].takeIf { stage == BalanceStage.TOKENS })).filterNotNull().joinToString(" · "),
+            val status = (if (reading) listOf(s["balanceLoading"]) else if (problem) listOf(s["accountPartial"], at) else listOf(at ?: missing)).filter { it != amounts.first() }
+            ListRow(a.name, (listOf(a.chain.title, s["watchTag"].takeIf { a.watchOnly }) + status + listOf(s["acctPartial"].takeIf { value.total != null && value.partial }, s["tokensLoadingShort"].takeIf { state.balanceWork[a.id] == BalanceStage.TOKENS })).filterNotNull().joinToString(" · "),
                 { onOpen(a) }, { Coin(a.chain.symbol, a.chain) }, amounts.first(), amounts.getOrNull(1), alert = problem)
         }
         item { Button(onClick = onAdd, modifier = Modifier.padding(vertical = 20.dp).then(primaryButton)) { Icon(Icons.Outlined.Add, null); Spacer(Modifier.width(8.dp)); Text(s["addAccount"]) } }
@@ -534,8 +534,8 @@ private fun accountAmounts(a: Account, value: AccountValue, coins: String?, miss
     val listed = if (privacy) listOf(native) else (others + native).sortedByDescending { it.value }
     Column {
         listed.forEach { asset ->
-            val amount = if (!asset.balanceKnown) state.missingBalance(a.id, s) else groupDigits(shortQuantity(asset.quantity)) + " " + tokenLabel(asset.symbol, s); val value = assetValue(asset, state)
-            ListRow(tokenLabel(asset.symbol, s) + stakingLabel(asset, s), asset.name, null, { Coin(asset.symbol, asset.chain) }, if (privacy) "••••" else value ?: amount, if (privacy) "••••" else amount.takeIf { value != null })
+            val amount = if (!asset.balanceKnown) "—" else groupDigits(shortQuantity(asset.quantity)) + " " + tokenLabel(asset.symbol, s); val value = assetValue(asset, state)
+            ListRow(tokenLabel(asset.symbol, s) + stakingLabel(asset, s), (unnamedContract(asset.symbol, asset.contract) ?: asset.name) + if (asset.balanceKnown || privacy) "" else " · " + state.missingBalance(a.id, s), null, { Coin(asset.symbol, asset.chain) }, if (privacy) "••••" else value ?: amount, if (privacy) "••••" else amount.takeIf { value != null })
         }
         if (privacy || state.balanceWork[a.id] == BalanceStage.TOKENS || all.any { it !in listed }) Text(s["acctMore"], Modifier.padding(top = 12.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
@@ -552,7 +552,8 @@ private fun accountAmounts(a: Account, value: AccountValue, coins: String?, miss
         // Three lines of a fixed height: whatever they say, the buttons below stay where the finger expects them.
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             val amounts = if (privacy) listOf("••••", "••••") else accountAmounts(a, value, coins, missing, state)
-            FitText(when { state.balanceWork[a.id] == BalanceStage.MAIN -> s["balanceLoading"]; value.total == null && coins == null -> missing; value.total == null -> s["balanceAt"]; else -> s[if (value.partial) "acctPartial" else "acctValue"] }, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, singleLine = true)
+            val kind = s[when { value.total == null -> "balanceAt"; value.partial -> "acctPartial"; else -> "acctValue" }]
+            FitText(if (value.total == null && coins == null) missing else if (state.readingBalance(a.id)) kind + " · " + s["balanceLoading"] else kind, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, singleLine = true)
             FitText(amounts.getOrElse(0) { "" }, style = MaterialTheme.typography.headlineSmall, singleLine = true)
             FitText(amounts.getOrElse(1) { "" }, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, singleLine = true)
             if (a.watchOnly && (a.chain == Chain.BTC || a.chain == Chain.ADA)) Text(s["watchPartial"], Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
