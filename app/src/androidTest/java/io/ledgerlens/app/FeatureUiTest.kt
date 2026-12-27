@@ -161,11 +161,15 @@ class FeatureUiTest {
 
     @Test fun anUnknownBalanceSaysWhetherItIsBeingRead() {
         val tron = Account("t", "TRON 1", Chain.TRON, Chain.TRON.path(0), "k", "DEMO")
-        val idle = PortfolioState(listOf(tron), mapOf("t" to AccountSnapshot(listOf(nativePlaceholder(tron)), at = 0))); var shown by mutableStateOf(idle.working(BalanceStage.MAIN, "t"))
+        // Listed, but the first query has not started yet: it will by itself, so this is no failure.
+        val unread = PortfolioState(listOf(tron), mapOf("t" to AccountSnapshot(listOf(nativePlaceholder(tron)), at = 0))); val reading = listOf(unread, unread.working(BalanceStage.MAIN, "t"))
+        val failed = unread.with("t") { it.copy(error = "timeout", lastAttemptAt = 1) }; var shown by mutableStateOf(unread)
         compose.setContent { LensTheme("light") { LensApp(shown, emptyList(), null, {}, {}, {}, {}, {}, {}, {}, {}, {}) } }
-        scrollTo("正在查詢餘額…").assertIsDisplayed(); absent("餘額尚未取得"); absent("0 TRX")
-        compose.onNodeWithText("帳戶").performClick(); compose.onNodeWithText("正在查詢餘額…", substring = true).assertIsDisplayed()
-        compose.runOnIdle { shown = idle }; compose.onNodeWithText("餘額尚未取得", substring = true).assertIsDisplayed(); absent("正在查詢餘額…")
+        for (state in reading) { compose.runOnIdle { shown = state }; scrollTo("正在查詢餘額…").assertIsDisplayed(); absent("餘額尚未取得"); absent("0 TRX") }
+        compose.runOnIdle { shown = failed }; scrollTo("餘額尚未取得").assertIsDisplayed(); absent("正在查詢餘額…"); absent("0 TRX")
+        compose.onNodeWithText("帳戶").performClick()
+        for (state in reading) { compose.runOnIdle { shown = state }; compose.onNodeWithText("正在查詢餘額…", substring = true).assertIsDisplayed(); absent("餘額尚未取得") }
+        compose.runOnIdle { shown = failed }; compose.onNodeWithText("餘額尚未取得", substring = true).assertIsDisplayed(); absent("正在查詢餘額…")
         compose.onNodeWithText("Ledger Lens").assertDoesNotExist()
     }
     @Test fun sendingWaitsForTokenNamesAndSaysSo() {
@@ -273,7 +277,8 @@ class FeatureUiTest {
         compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("••••")); absent("900 USDT")
         compose.runOnIdle { shown = hidden.copy(transferErrors = mapOf(txid to raw), receipts = mapOf("t" to ReceiptLog(error = raw))) }
         compose.onNodeWithText("活動").performClick(); compose.onNodeWithText("收款紀錄沒有更新：TRON", substring = true).assertExists(); compose.onNodeWithText("交易狀態沒有更新", substring = true).assertExists(); absent(raw); absent("−200")
-        compose.runOnIdle { shown = shown.copy(preferences = Preferences()) }; compose.onAllNodesWithText(raw, substring = true).assertCountEquals(2)
+        absent("技術細節"); compose.runOnIdle { shown = shown.copy(preferences = Preferences()) }; absent(raw)
+        for (i in 0..1) { compose.onAllNodesWithText("技術細節").assertCountEquals(2)[i].performScrollTo().performClick(); compose.onAllNodesWithText(raw, substring = true).assertCountEquals(i + 1) }
     }
     @Test fun largeEnglishTextKeepsEverythingReachable() {
         val base = funded().copy(preferences = Preferences(language = "en")).with("t") { s -> s.copy(assets = s.assets.map { if (it.isStaking) it else it.copy(quantity = BigDecimal("1234567.123456")) }) }
@@ -304,10 +309,12 @@ class FeatureUiTest {
         val state = funded().with("t") { it.copy(minor = "Read timed out\n$TOKENS_UNREAD", complete = false) }; var shown by mutableStateOf(state)
         compose.setContent { LensTheme("light") { LensApp(shown, emptyList(), null, {}, {}, {}, {}, {}, {}, {}, {}, {}) } }
         compose.onNodeWithText("帳戶").performClick(); compose.onNodeWithText("TRON 1").performClick()
-        compose.onNodeWithText("連不上查詢服務，請檢查網路連線。\nRead timed out\n其他代幣還沒讀完", substring = true).assertExists(); absent(TOKENS_UNREAD); absent("部分沒有報價的代幣還沒讀到")
-        compose.runOnIdle { shown = state.working(BalanceStage.TOKENS, "t") }; compose.onNodeWithText("清單還沒列完：TRON", substring = true).assertExists(); absent("其他代幣還沒讀完")
+        compose.onNodeWithText(Strings("zh-TW")["tokensUnread"] + "\n連不上查詢服務，請檢查網路連線。").assertExists(); absent("Read timed out"); absent(TOKENS_UNREAD); absent("部分沒有報價的代幣還沒讀到")
+        compose.onNodeWithText("技術細節").performScrollTo().performClick(); compose.onNodeWithText("Read timed out").assertExists(); absent(TOKENS_UNREAD)
+        compose.runOnIdle { shown = state.working(BalanceStage.TOKENS, "t") }; compose.onNodeWithText("清單還沒列完：TRON", substring = true).assertExists(); absent("其他代幣還沒讀完"); absent("Read timed out")
         compose.runOnIdle { shown = state.working(BalanceStage.MAIN, "t") }; compose.onNodeWithText("正在查詢餘額…").assertExists(); absent("清單還沒列完")
-        compose.runOnIdle { shown = state.with("t") { it.copy(minor = "Bad symbol") } }; compose.onNodeWithText("部分沒有報價的代幣還沒讀到，不影響總估值。\nBad symbol").assertExists()
+        compose.runOnIdle { shown = state.with("t") { it.copy(minor = "Bad symbol") } }; compose.onNodeWithText("部分沒有報價的代幣還沒讀到，不影響總估值。\n原因不明。\n按首頁右上角的更新圖示重試。").assertExists(); absent("Bad symbol")
+        compose.onNodeWithText("技術細節").performScrollTo().performClick(); compose.onNodeWithText("Bad symbol").assertExists()
     }
     @Test fun accountsStayUsableDuringBalanceUpdatesButNotDuringLedgerWork() {
         val base = funded(); var shown by mutableStateOf(base.working(BalanceStage.TOKENS, "t", "e")); var removed: String? = null; var verified: String? = null
