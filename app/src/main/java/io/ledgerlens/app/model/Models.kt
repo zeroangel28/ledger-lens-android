@@ -28,6 +28,9 @@ data class Preferences(val language: String = "zh-TW", val theme: String = "syst
 data class TokenMeta(val symbol: String, val name: String, val decimals: Int)
 /** Kept in the saved [AccountSnapshot.minor], so a list cut short by closing the app is still known to be incomplete. */
 const val TOKENS_UNREAD = "Other tokens not read yet"
+private val brokenContracts = setOf("Zero length BigInteger", "TRON token metadata call failed", "Integer overflow in token metadata", "TRC-10 metadata unavailable", "Failed requirement.")
+/** Only for lines of [AccountSnapshot.minor]: the contract itself lacks data, so asking again gives the same answer. */
+fun isBrokenContract(reason: String) = reason in brokenContracts
 /** [minor] marks a gap limited to tokens without a price: totals stay valid, but old rows must be retained.
  * [unread] names the tokens still missing from a list that is otherwise complete; null means the gaps are unknown. It is not saved. */
 data class AccountSnapshot(val assets: List<Asset>, val error: String? = null, val at: Long = System.currentTimeMillis(), val scanLimited: Boolean = false, val warning: String? = null, val complete: Boolean = true, val lastAttemptAt: Long = 0, val highestUsedReceiveIndex: Int = -1, val minor: String? = null, val unread: Set<String>? = null) {
@@ -46,6 +49,8 @@ data class PortfolioState(val accounts: List<Account> = emptyList(), val snapsho
 ) {
     /** Sending waits for every balance job, including token names. */
     val sendLocked get() = busy || balanceWork.isNotEmpty()
+    /** A new account counts from the moment it is listed: the app asks for its first balance by itself, at the latest when it is opened again. */
+    fun readingBalance(accountId: String) = balanceWork[accountId] == BalanceStage.MAIN || snapshots[accountId].let { it == null || it.at == 0L && it.lastAttemptAt == 0L && it.error == null }
     val assets get() = accounts.flatMap { snapshots[it.id]?.assets.orEmpty() }
     /** Watched addresses may belong to someone else, so they only count toward totals when the user opts in. */
     val countedAccounts get() = accounts.filter { preferences.countWatched || !it.watchOnly }

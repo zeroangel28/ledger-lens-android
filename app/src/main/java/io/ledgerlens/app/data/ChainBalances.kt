@@ -339,7 +339,9 @@ class ChainBalances(private val http: Http, cachedTokens: Map<String, TokenMeta>
     suspend fun names(a: Account, p: Preferences, main: BalanceRead, onBatch: suspend (AccountSnapshot) -> Unit = {}): AccountSnapshot {
         val headers = tronHeaders(p); val assets = main.snapshot.assets.toMutableList(); val unread = main.rest.keys.toMutableSet()
         val order = main.rest.entries.partition { it.key !in nameless }.let { (untried, failed) -> untried + failed }
-        var gap = main.gap; var offline = 0; var refused = 0
+        // A lost connection is worth another try and a broken contract is not, so neither may hide the other.
+        var broken = main.gap; var lost: String? = null; var offline = 0; var refused = 0
+        fun gap() = listOfNotNull(broken, lost).joinToString("\n").ifEmpty { null }
         fun soFar(minor: String?) = main.snapshot.copy(assets = assets.toList(), minor = minor, complete = minor == null && main.snapshot.warning == null,
             unread = unread.toSet().takeIf { main.snapshot.unread != null })
         for ((index, entry) in order.withIndex()) {
@@ -352,19 +354,19 @@ class ChainBalances(private val http: Http, cachedTokens: Map<String, TokenMeta>
                 throw e
             } catch (e: Exception) {
                 val reason = e.message ?: "TRON token query failed"
-                if (gap == null) gap = reason
+                if (e is IOException) lost = lost ?: reason else broken = broken ?: reason
                 // Without a connection every remaining token would wait for its own timeout.
                 if (e is IOException && e !is ApiException) { if (++offline == 3) return soFar("$reason\n$TOKENS_UNREAD") }
                 else {
                     if (e.isTronRequestLimited()) return soFar("$reason\n$TOKENS_UNREAD")
                     offline = 0; nameless += id
                     // Ten server errors in a row are an outage, not ten broken tokens. Tokens that already failed before are no news.
-                    if (e is ApiException && ++refused == 10) return soFar(if (order.drop(index + 1).any { it.key !in nameless }) "$reason\n$TOKENS_UNREAD" else gap)
+                    if (e is ApiException && ++refused == 10) return soFar(if (order.drop(index + 1).any { it.key !in nameless }) "$reason\n$TOKENS_UNREAD" else gap())
                 }
             }
             if ((index + 1) % 10 == 0 && index + 1 < order.size) onBatch(soFar(TOKENS_UNREAD))
         }
-        return soFar(gap)
+        return soFar(gap())
     }
     private suspend fun trc20Meta(owner: String, contract: String, headers: Map<String, String>): TokenMeta {
         val decimals = BigInteger(tronConstant(owner, contract, "decimals()", headers), 16).checkedInt()
