@@ -288,7 +288,11 @@ class PortfolioViewModel(app: Application): AndroidViewModel(app) {
         check(!known) { "Account already imported" }
         val account = Account(java.util.UUID.randomUUID().toString(), name.trim().take(60).ifBlank { chain.title }, chain, "", "", checked, watchOnly = true)
         mutableState.update { it.copy(accounts = it.accounts + account, snapshots = it.snapshots + (account.id to AccountSnapshot(listOf(nativePlaceholder(account)), at = 0, complete = false))) }
-        persist(); onAdded(); startBalances(listOf(account))
+        persist(); onAdded()
+        // Accounts with many addresses are read again as well: only that tells whether this is one of theirs and already counted.
+        // A query that is already under way may have written its answer before this address was there, so it starts over.
+        val owners = mutableState.value.accounts.filter { it.chain == chain && it.canRotateReceivingAddress }; balanceSync.cancel(owners.map { it.id }.toSet())
+        startBalances(listOf(account) + owners)
     }
     fun renameAccount(id: String, name: String) {
         if (name.isBlank()) return

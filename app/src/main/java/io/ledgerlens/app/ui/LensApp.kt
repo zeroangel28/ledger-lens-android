@@ -206,6 +206,7 @@ private const val SETTINGS = 2
 internal fun Collection<Account>.chainTitles() = map { it.chain.title }.distinct().joinToString("、")
 private fun PortfolioState.missingBalance(accountId: String, s: Strings) = s[if (readingBalance(accountId)) "balanceLoading" else "unknownBalance"]
 @Composable internal fun LoadingLine(text: String) = Column(Modifier.fillMaxWidth().padding(vertical = 8.dp).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }, verticalArrangement = Arrangement.spacedBy(8.dp)) { LinearProgressIndicator(Modifier.fillMaxWidth()); Text(text, style = MaterialTheme.typography.bodyMedium) }
+private fun watchLabel(a: Account, state: PortfolioState, s: Strings) = if (!a.watchOnly) null else listOfNotNull(s["watchTag"], state.holder(a)?.let { s["watchIncluded"].format(it.name) }).joinToString(" · ")
 private fun stakingLabel(asset: Asset, s: Strings) = if (asset.isStaking) " · " + s[asset.contract!!] else ""
 /** Null hides the row when the balance or price is unknown, so a missing value never looks like zero. */
 private fun assetValue(asset: Asset, state: PortfolioState): String? {
@@ -277,7 +278,7 @@ private val amountColumn = 180.dp
     // "No price" next to a balance or price that is still being read would look like a final answer.
     val price = when { privacy -> null; asset.quote == null || asset.quote.state == QuoteState.MISSING -> s["noPrice"].takeIf { asset.balanceKnown && (asset.quote != null || !state.readingBalance(asset.accountId)) }; else -> quantity(asset.quote.price) + " USDT" + if (asset.quote.state == QuoteState.STALE) " · " + s["stale"] else "" }
     val several = state.accounts.count { it.chain == asset.chain } > 1
-    val subtitle = listOfNotNull(asset.chain.title, unnamedContract(asset.symbol, asset.contract), if (account?.watchOnly == true) s["watchTag"] else null, account?.name.takeIf { (several || account?.watchOnly == true) && it != asset.chain.title }, s["hidden"].takeIf { asset.hidden }, price).joinToString(" · ")
+    val subtitle = listOfNotNull(asset.chain.title, unnamedContract(asset.symbol, asset.contract), account?.let { watchLabel(it, state, s) }, account?.name.takeIf { (several || account?.watchOnly == true) && it != asset.chain.title }, s["hidden"].takeIf { asset.hidden }, price).joinToString(" · ")
     val amount = if (privacy) "••••" else if (!asset.balanceKnown) state.missingBalance(asset.accountId, s) else groupDigits(shortQuantity(asset.quantity)) + " " + tokenLabel(asset.symbol, s)
     val value = assetValue(asset, state)
     val change = if (privacy) null else priceDayChange(asset, state.dayOpens)?.let { buildAnnotatedString { withStyle(SpanStyle(color = moveColor(it, state.preferences.redUp), fontWeight = FontWeight.Medium)) { append(signedPercent(it)) } } }
@@ -374,12 +375,12 @@ private val amountColumn = 180.dp
             Text(s[if (state.valuationComplete || !state.hasKnownValuation) "walletEstimate" else "walletPartial"], color = colors.heroMuted)
             // A smaller unit keeps six-figure totals on one line inside the card.
             FitText(when { privacy -> AnnotatedString("••••"); !state.hasKnownValuation -> AnnotatedString("—"); twd && rate != null -> AnnotatedString(formatTwd(state.total, rate)); else -> buildAnnotatedString { append(money(state.total)); withStyle(SpanStyle(fontSize = (18 / 34f).em)) { append(" USDT") } } }, style = MaterialTheme.typography.headlineLarge)
-            if (twd && !privacy) FitText(if (rate == null) s["twdUnavailable"] else (if (state.hasKnownValuation) money(state.total) + " USDT · " else "") + "1 USDT = NT$ " + quantity(rate.price), style = MaterialTheme.typography.bodyMedium)
+            if (twd && !privacy) FitText(if (rate == null) s["twdUnavailable"] else (if (state.hasKnownValuation) money(state.total) + " USDT · " else "") + s[if (state.rateOld) "rateOld" else "rateAt"] + " 1 USDT = NT$ " + quantity(rate.price), style = MaterialTheme.typography.bodyMedium)
             if (!privacy) portfolioDayChange(state)?.let { change ->
                 val sign = when (change.amount.signum()) { 1 -> "+"; -1 -> "−"; else -> "" }
                 FitText(buildAnnotatedString { withStyle(SpanStyle(color = moveColor(change.percent, state.preferences.redUp, hero = true), fontWeight = FontWeight.SemiBold)) { append(signedPercent(change.percent)) }; append("  " + sign + inCurrency(change.amount.abs(), state)); withStyle(SpanStyle(color = colors.heroMuted)) { append(" · " + s["dayChange"]) } }, style = MaterialTheme.typography.bodyMedium)
             }
-            if (!preview) Text(s["balanceAt"] + " " + timestamp(balanceAt) + " · " + s["priceAt"] + " " + timestamp(state.updatedAt), style = MaterialTheme.typography.bodySmall, color = colors.heroMuted)
+            if (!preview) Text(s["balanceAt"] + " " + timestamp(balanceAt) + " · " + s["priceAt"] + " " + timestamp(state.updatedAt) + if (twd && rate != null) " · " + s["rateAt"] + " " + timestamp(rate.at) else "", style = MaterialTheme.typography.bodySmall, color = colors.heroMuted)
             if (state.accounts.any { it.watchOnly } && !state.preferences.countWatched) Text(s["watchExcluded"], style = MaterialTheme.typography.bodySmall, color = colors.heroMuted)
             if (!preview) Text(s["viewHistory"], Modifier.padding(top = 4.dp), style = MaterialTheme.typography.labelLarge)
         }
@@ -392,7 +393,7 @@ private val amountColumn = 180.dp
         if (preview) Notice(s["demoNotice"], Icons.Outlined.Info)
         Column {
             FitText(if (privacy) "••••" else if (!asset.balanceKnown) state.missingBalance(asset.accountId, s) else quantity(asset.quantity) + " " + tokenLabel(asset.symbol, s), style = MaterialTheme.typography.headlineSmall)
-            assetValue(asset, state)?.let { FitText("≈ $it", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            assetValue(asset, state)?.let { FitText("≈ $it" + if (state.rateOld && !privacy) " · " + s["rateOld"] else "", color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
         if (asset.isStaking) Notice(s["stakingHint"], Icons.Outlined.Info)
         else if (!preview) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -444,7 +445,7 @@ private val amountColumn = 180.dp
     val keyNeeded = logs.any { it.error == RECEIPT_KEY_NEEDED }; val failed = idle.filter { a -> state.receipts[a.id]?.error?.let { it != RECEIPT_KEY_NEEDED } == true }
     // Anything unknown, running or failed must never read as "nothing was received".
     val settled = kind == "sent" || !keyNeeded && failed.isEmpty() && working.isEmpty() && !unchecked
-    val (known, unknown) = (if (kind == "sent") emptyList() else logs.flatMap { it.rows }).partition { it.verified }
+    val (known, unknown) = (if (kind == "sent") emptyList() else state.receivedBy(accounts)).partition { it.verified }
     val rows = (sent.map { it.createdAt to it as Any } + (if (unverified) known + unknown else known).map { it.at to it as Any }).sortedByDescending { it.first }.map { it.second }
     LazyColumn(modifier, contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp)) {
         if (preview) item { DemoBanner(s, onPreview) }
@@ -536,7 +537,7 @@ internal fun explorerUrl(chain: Chain, txid: String) = when (chain) { Chain.BTC 
             val amounts = if (privacy) listOf("••••", "••••") else accountAmounts(a, value, coins, missing, state).ifEmpty { listOf(missing) }
             val at = snap?.at?.takeIf { it > 0 }?.let { s["balanceAt"] + " " + timestamp(it) }
             val status = (if (reading) listOf(s["balanceLoading"]) else if (problem) listOf(s["accountPartial"], at) else listOf(at ?: missing)).filter { it != amounts.first() }
-            ListRow(a.name, (listOf(a.chain.title, s["watchTag"].takeIf { a.watchOnly }) + status + listOf(s["acctPartial"].takeIf { value.total != null && value.partial }, s["tokensLoadingShort"].takeIf { state.balanceWork[a.id] == BalanceStage.TOKENS })).filterNotNull().joinToString(" · "),
+            ListRow(a.name, (listOf(a.chain.title, watchLabel(a, state, s)) + status + listOf(s["acctPartial"].takeIf { value.total != null && value.partial }, s["rateOld"].takeIf { value.total != null && state.rateOld && !privacy }, s["tokensLoadingShort"].takeIf { state.balanceWork[a.id] == BalanceStage.TOKENS })).filterNotNull().joinToString(" · "),
                 { onOpen(a) }, { Coin(a.chain.symbol, a.chain) }, amounts.first(), amounts.getOrNull(1), alert = problem)
         }
         item { Button(onClick = onAdd, modifier = Modifier.padding(vertical = 20.dp).then(primaryButton)) { Icon(Icons.Outlined.Add, null); Spacer(Modifier.width(8.dp)); Text(s["addAccount"]) } }
@@ -567,12 +568,12 @@ private fun accountAmounts(a: Account, value: AccountValue, coins: String?, miss
     val coins = nativeAsset(a, state).takeIf { it.balanceKnown }?.let { quantity(it.quantity) + " " + it.symbol }
     TransferWindow(a.name, s, false, onClose) {
         if (preview) Notice(s["demoNotice"], Icons.Outlined.Info)
-        Text(a.chain.title + if (a.watchOnly) " · " + s["watchTag"] else "", color = MaterialTheme.colorScheme.primary)
+        Text(listOfNotNull(a.chain.title, watchLabel(a, state, s)).joinToString(" · "), color = MaterialTheme.colorScheme.primary)
         Text(a.address, fontFamily = FontFamily.Monospace)
         // Three lines of a fixed height: whatever they say, the buttons below stay where the finger expects them.
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             val amounts = if (privacy) listOf("••••", "••••") else accountAmounts(a, value, coins, missing, state)
-            val kind = s[when { value.total == null -> "balanceAt"; value.partial -> "acctPartial"; else -> "acctValue" }]
+            val kind = s[when { value.total == null -> "balanceAt"; value.partial -> "acctPartial"; else -> "acctValue" }] + if (value.total != null && state.rateOld && !privacy) " · " + s["rateOld"] else ""
             FitText(if (value.total == null && coins == null) missing else if (state.readingBalance(a.id)) kind + " · " + s["balanceLoading"] else kind, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, singleLine = true)
             FitText(amounts.getOrElse(0) { "" }, style = MaterialTheme.typography.headlineSmall, singleLine = true)
             FitText(amounts.getOrElse(1) { "" }, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, singleLine = true)

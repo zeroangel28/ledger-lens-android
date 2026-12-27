@@ -180,7 +180,7 @@ class ReceiptData(private val http: Http) {
             val inputs = tx.getJSONArray("inputs").objects().filter { !it.optBoolean("collateral") && !it.optBoolean("reference") }
             val outputs = tx.getJSONArray("outputs").objects().filter { !it.optBoolean("collateral") && it.getString("address") in own }
             credit(id, inputs.map { it.text("address") }, outputs.flatMap { out -> out.getJSONArray("amount").objects().map { it.getString("unit") to it.getString("quantity") } }) { unit ->
-                (tokens[unit] ?: cardanoTokens[unit] ?: JSONObject(http.get("$bf/assets/$unit", headers)).optJSONObject("metadata").let { TokenMeta("", "", it?.optInt("decimals", 0) ?: 0) }.also { cardanoTokens[unit] = it }).decimals
+                if (unit.equals(NIGHT_UNIT, ignoreCase = true)) cardanoDecimals(unit, null) else (tokens[unit] ?: cardanoTokens[unit] ?: JSONObject(http.get("$bf/assets/$unit", headers)).optJSONObject("metadata").let { TokenMeta("", "", cardanoDecimals(unit, it?.optInt("decimals", 0))) }.also { cardanoTokens[unit] = it }).decimals
             }
         } else for (batch in unknown.chunked(10)) {
             val body = JSONObject().put("_tx_hashes", JSONArray(batch)).put("_inputs", true).put("_assets", true)
@@ -189,7 +189,7 @@ class ReceiptData(private val http: Http) {
             for (tx in rows) {
                 val scales = mutableMapOf<String, Int>()
                 val outputs = tx.getJSONArray("outputs").objects().filter { it.getJSONObject("payment_addr").text("bech32") in own }.flatMap { out ->
-                    listOf("lovelace" to out.getString("value")) + out.optJSONArray("asset_list").objects().map { token -> (token.getString("policy_id") + (token.text("asset_name") ?: "")).also { scales[it] = token.optInt("decimals", 0) } to token.getString("quantity") }
+                    listOf("lovelace" to out.getString("value")) + out.optJSONArray("asset_list").objects().map { token -> (token.getString("policy_id") + (token.text("asset_name") ?: "")).also { scales[it] = cardanoDecimals(it, token.optInt("decimals", 0)) } to token.getString("quantity") }
                 }
                 credit(tx.getString("tx_hash"), tx.getJSONArray("inputs").objects().map { it.optJSONObject("payment_addr")?.text("bech32") }, outputs) { scales.getValue(it) }
             }

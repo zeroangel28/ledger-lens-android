@@ -101,7 +101,10 @@ private fun number(n: BigDecimal) = n.stripTrailingZeros().toPlainString()
     onEdit: (String, String, Boolean) -> Unit, onScan: () -> Unit, onPrepare: () -> Unit, onConfirm: () -> Unit, newRecipient: Boolean = false, privacy: Boolean = false, onActivity: () -> Unit = onClose) {
     val clipboard = LocalClipboardManager.current
     var amountStep by rememberSaveable(asset.id) { mutableStateOf(false) }
-    val draft = form.draft; val signing = form.working && draft != null; val big = Modifier.fillMaxWidth().heightIn(min = 52.dp)
+    val draft = form.draft; val signing = form.working && draft != null
+    // "Maximum" is the balance itself. It stays covered in private mode, but nothing can be signed before the amount has been seen.
+    var uncovered by rememberSaveable(draft?.expiresAt) { mutableStateOf(false) }; val covered = privacy && form.maximum && !signing && !uncovered
+    val big = Modifier.fillMaxWidth().heightIn(min = 52.dp)
     val back = { when { form.stage == "submitted" -> onClose(); draft != null -> onEdit(form.recipient, form.amount, form.maximum); amountStep -> amountStep = false; else -> onClose() } }
     TransferWindow(s[when { signing -> "signTitle"; draft != null -> "reviewTransaction"; else -> "send" }] + if (draft == null) " " + asset.symbol else "", s, form.working, back) {
         if (form.stage != "submitted") LinearProgressIndicator(progress = { if (draft != null) 1f else if (amountStep) 2 / 3f else 1 / 3f }, modifier = Modifier.fillMaxWidth())
@@ -114,7 +117,7 @@ private fun number(n: BigDecimal) = n.stripTrailingZeros().toPlainString()
                 TextButton(onClick = onClose, modifier = big) { Text(s["close"]) }
             }
             draft != null -> {
-                Text(number(draft.amount) + " " + draft.symbol, style = MaterialTheme.typography.headlineMedium)
+                Text((if (covered) "••••" else number(draft.amount)) + " " + draft.symbol, style = MaterialTheme.typography.headlineMedium)
                 Text(s["recipient"], style = MaterialTheme.typography.labelLarge)
                 Text(draft.recipient, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodyLarge)
                 if (signing) {
@@ -128,13 +131,16 @@ private fun number(n: BigDecimal) = n.stripTrailingZeros().toPlainString()
                         DetailLine(s["network"], draft.chain.title + " · Mainnet")
                         DetailLine(s["networkFee"], "≤ " + number(draft.fee) + " " + draft.chain.symbol)
                         if (draft.extraNative.signum() > 0) DetailLine(s["attachedAda"], number(draft.extraNative) + " ADA")
-                        DetailLine(s["totalDebit"], if (native) number(draft.amount + draft.fee) + " " + draft.symbol else number(draft.amount) + " " + draft.symbol + " + ≤ " + number(draft.fee + draft.extraNative) + " " + draft.chain.symbol)
+                        DetailLine(s["totalDebit"], if (covered) "••••" else if (native) number(draft.amount + draft.fee) + " " + draft.symbol else number(draft.amount) + " " + draft.symbol + " + ≤ " + number(draft.fee + draft.extraNative) + " " + draft.chain.symbol)
                     }
                     Text(s["openAppFirst"].format(draft.chain.title), style = MaterialTheme.typography.titleMedium)
                     Text(s["reviewWarning"], color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (connection == null) OutlinedButton(onClick = onConnect, modifier = big) { Text(s["connect"]) }
                 }
-                Button(onClick = onConfirm, enabled = !form.working && connection != null, modifier = big) { Icon(Icons.Outlined.Security, null); Spacer(Modifier.width(8.dp)); Text(s["confirmOnLedger"]) }
+                if (covered) {
+                    Text(s["coveredHint"], color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Button(onClick = { uncovered = true }, modifier = big) { Icon(Icons.Outlined.Visibility, null); Spacer(Modifier.width(8.dp)); Text(s["uncover"]) }
+                } else Button(onClick = onConfirm, enabled = !form.working && connection != null, modifier = big) { Icon(Icons.Outlined.Security, null); Spacer(Modifier.width(8.dp)); Text(s["confirmOnLedger"]) }
                 if (!signing) TextButton(onClick = { onEdit(form.recipient, form.amount, form.maximum) }, modifier = big) { Text(s["edit"]) }
             }
             !amountStep -> {

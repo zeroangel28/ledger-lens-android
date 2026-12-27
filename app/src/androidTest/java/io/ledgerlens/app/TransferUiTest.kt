@@ -53,6 +53,26 @@ class TransferUiTest {
         compose.onNodeWithText("確認並交由 Ledger 簽署").performScrollTo().performClick()
         compose.runOnIdle { assertEquals(1, confirmations) }
     }
+    @Test fun privateModeCoversTheWholeBalanceUntilItIsAskedFor() {
+        val account = fixture(); var confirmations = 0
+        val coin = nativePlaceholder(account); val night = coin.copy(id = "night", symbol = "NIGHT", contract = NIGHT_UNIT, decimals = 6)
+        fun form(asset: Asset, maximum: Boolean, expires: Long) = TransferUi(asset.id, maximum = maximum, draft = TransferDraft(asset.id, account.id, Chain.ADA, asset.symbol, account.address, BigDecimal("4321.5"), BigDecimal("0.18"), if (asset == night) BigDecimal("1.2") else BigDecimal.ZERO, "{}", expires))
+        val soon = System.currentTimeMillis() + 300000; var asset by mutableStateOf(night); var form by mutableStateOf(form(night, true, soon)); var privacy by mutableStateOf(true)
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent { LensTheme("light") { SendScreen(form, asset, account, Strings("zh-TW"), "USB", {}, {}, { _, _, _ -> }, {}, {}, { confirmations++ }, privacy = privacy) } }
+        val confirm = "確認並交由 Ledger 簽署"; val number = hasText("4321", substring = true)
+        fun covered() { compose.onAllNodes(number).assertCountEquals(0); compose.onNodeWithText(confirm).assertDoesNotExist(); compose.onNodeWithText("顯示金額").performScrollTo().assertIsDisplayed() }
+        fun open() { compose.onAllNodes(number).assertCountEquals(2); compose.onNodeWithText("顯示金額").assertDoesNotExist(); compose.onNodeWithText(confirm).performScrollTo().assertIsEnabled() }
+        covered(); compose.onNodeWithText("•••• NIGHT").assertExists(); capture("v0112-covered.png")
+        compose.onNodeWithText("顯示金額").performClick(); open(); capture("v0112-uncovered.png")
+        restoration.emulateSavedInstanceStateRestore(); open(); compose.onNodeWithText(confirm).performClick(); compose.runOnIdle { assertEquals(1, confirmations) }
+        // On the Ledger page the amount has to be there to compare. A new estimate is covered again.
+        compose.runOnIdle { form = form.copy(working = true, stage = "ledgerApproval") }; compose.onAllNodes(number).assertCountEquals(1)
+        compose.runOnIdle { asset = coin; form = form(coin, true, soon + 1) }; covered()
+        // An amount the user typed is no secret, and without private mode nothing changes.
+        compose.runOnIdle { form = form(coin, false, soon + 2) }; open()
+        compose.runOnIdle { privacy = false; form = form(coin, true, soon + 3) }; open()
+    }
     @Test fun simplifiedChineseWorkingStateDisablesSigningButton() {
         val account = fixture(); val asset = nativePlaceholder(account)
         val draft = TransferDraft(asset.id, account.id, Chain.ADA, "ADA", account.address, BigDecimal.ONE, BigDecimal("0.18"), BigDecimal.ZERO, "{}", System.currentTimeMillis() + 300000)

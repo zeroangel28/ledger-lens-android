@@ -10,7 +10,8 @@ enum class Chain(val symbol: String, val title: String, val coinType: Int, val d
         else -> "44'/$coinType'/$index'/0/0"
     }
 }
-data class Account(val id: String, val name: String, val chain: Chain, val path: String, val publicKey: String, val address: String, val importedAt: Long = System.currentTimeMillis(), val receiveIndex: Int = 0, val watchOnly: Boolean = false)
+/** [includedIn] is the imported account whose balance query already read this watched address. */
+data class Account(val id: String, val name: String, val chain: Chain, val path: String, val publicKey: String, val address: String, val importedAt: Long = System.currentTimeMillis(), val receiveIndex: Int = 0, val watchOnly: Boolean = false, val includedIn: String? = null)
 enum class QuoteState { LIVE, MISSING, STALE }
 data class Quote(val price: BigDecimal, val state: QuoteState, val at: Long)
 data class SpotMarket(val tradable: Boolean, val checkedAt: Long)
@@ -32,8 +33,9 @@ private val brokenContracts = setOf("Zero length BigInteger", "TRON token metada
 /** Only for lines of [AccountSnapshot.minor]: the contract itself lacks data, so asking again gives the same answer. */
 fun isBrokenContract(reason: String) = reason in brokenContracts
 /** [minor] marks a gap limited to tokens without a price: totals stay valid, but old rows must be retained.
- * [unread] names the tokens still missing from a list that is otherwise complete; null means the gaps are unknown. It is not saved. */
-data class AccountSnapshot(val assets: List<Asset>, val error: String? = null, val at: Long = System.currentTimeMillis(), val scanLimited: Boolean = false, val warning: String? = null, val complete: Boolean = true, val lastAttemptAt: Long = 0, val highestUsedReceiveIndex: Int = -1, val minor: String? = null, val unread: Set<String>? = null) {
+ * [unread] names the tokens still missing from a list that is otherwise complete; null means the gaps are unknown.
+ * [covered] holds every address this balance speaks for, null for a single address. Neither is saved. */
+data class AccountSnapshot(val assets: List<Asset>, val error: String? = null, val at: Long = System.currentTimeMillis(), val scanLimited: Boolean = false, val warning: String? = null, val complete: Boolean = true, val lastAttemptAt: Long = 0, val highestUsedReceiveIndex: Int = -1, val minor: String? = null, val unread: Set<String>? = null, val covered: Set<String>? = null) {
     val tokensUnread get() = minor?.endsWith(TOKENS_UNREAD) == true
 }
 /** MAIN reads balances and token amounts, TOKENS the names of the remaining tokens. */
@@ -53,13 +55,17 @@ data class PortfolioState(val accounts: List<Account> = emptyList(), val snapsho
     fun readingBalance(accountId: String) = balanceWork[accountId] == BalanceStage.MAIN || snapshots[accountId].let { it == null || it.at == 0L && it.lastAttemptAt == 0L && it.error == null }
     val assets get() = accounts.flatMap { snapshots[it.id]?.assets.orEmpty() }
     /** Watched addresses may belong to someone else, so they only count toward totals when the user opts in. */
-    val countedAccounts get() = accounts.filter { preferences.countWatched || !it.watchOnly }
+    val countedAccounts get() = accounts.filter { !it.watchOnly || preferences.countWatched && holder(it) == null }
+    /** The imported account that already contains this watched address. */
+    fun holder(a: Account) = a.includedIn?.let { id -> accounts.find { it.id == id } }
     val countedAssets get() = countedAccounts.flatMap { snapshots[it.id]?.assets.orEmpty() }
     val total get() = countedAssets.fold(BigDecimal.ZERO) { sum, a -> sum + a.value }
     val visible get() = assets.filter { isVisible(it, preferences) }
     val hasKnownHoldings get() = assets.any { it.balanceKnown }
     val hasKnownValuation get() = countedAssets.any { it.balanceKnown && it.quote != null }
     val valuationComplete get() = countedAccounts.all { snapshots[it.id]?.let { s -> (s.complete || s.minor != null) && s.error == null && !s.scanLimited && s.warning == null } == true } && countedAssets.all { it.balanceKnown && it.quote != null && it.quote.state != QuoteState.STALE }
+    /** Amounts are shown in TWD with a rate that could not be renewed, or has not been since the app was opened. */
+    val rateOld get() = preferences.currency == "TWD" && twdRate != null && twdRate.state != QuoteState.LIVE
     /** Balances the history chart has to leave out. */
     val unknownBalances get() = countedAssets.count { !it.balanceKnown }
     /** Names on saved rows count too: earlier versions remembered fewer names than some accounts have tokens. */
@@ -68,7 +74,7 @@ data class PortfolioState(val accounts: List<Account> = emptyList(), val snapsho
 fun isVisible(a: Asset, p: Preferences): Boolean = (p.revealHidden || !a.hidden) && (!p.hideZeroBalance || !a.balanceKnown || a.quantity.signum() != 0) && (!p.hideZeroValue || !a.balanceKnown || a.quote == null || a.quote.state == QuoteState.STALE || a.value.signum() != 0)
 fun nativePlaceholder(a: Account) = Asset("${a.id}:native", a.id, a.chain, a.chain.symbol, a.chain.title, BigDecimal.ZERO, decimals = a.chain.decimals, balanceKnown = false)
 
-/** Absent assets become zero only after a complete discovery, or when the gaps are known and they are not one of them. */
+/** Absent assets become zero only after a complete discovery, or when the gaps are known and they are not one of them. Past the scan limit they are unknown. */
 fun mergeSnapshot(fresh: AccountSnapshot, old: AccountSnapshot?): AccountSnapshot {
     val before = old?.assets.orEmpty().associateBy { it.id }
     // A zero token is only worth a row when it replaces a holding that was there before.
@@ -78,8 +84,9 @@ fun mergeSnapshot(fresh: AccountSnapshot, old: AccountSnapshot?): AccountSnapsho
     }
     val listed = current.map { it.id }.toSet()
     val missing = before.values.filter { it.id !in listed }.map {
-        if (fresh.complete || fresh.unread != null && it.contract != null && it.contract !in fresh.unread) it.copy(quantity = BigDecimal.ZERO, balanceKnown = true, quote = it.quote?.copy(state = QuoteState.STALE))
-        else it.copy(quote = it.quote?.copy(state = QuoteState.STALE))
+        val row = it.copy(quote = it.quote?.copy(state = QuoteState.STALE)); val listed = fresh.unread != null && it.contract != null && it.contract !in fresh.unread
+        // On none of the addresses that were read. If there are more, neither the old amount nor zero would be true.
+        if (fresh.complete || listed) row.copy(quantity = BigDecimal.ZERO, balanceKnown = fresh.complete || !fresh.scanLimited || it.isStaking) else row
     }
     return fresh.copy(assets = current + missing)
 }

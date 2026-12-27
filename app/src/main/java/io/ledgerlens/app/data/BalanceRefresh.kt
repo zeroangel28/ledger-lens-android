@@ -28,7 +28,14 @@ fun PortfolioState.withBalances(account: Account, fresh: AccountSnapshot, now: L
     if (accounts.none { it.id == account.id }) return this
     val old = snapshots[account.id]; val quotes = old?.assets.orEmpty().associate { it.id to it.quote }
     val merged = mergeSnapshot(fresh, old)
-    return copy(snapshots = snapshots + (account.id to merged.copy(assets = merged.assets.map { a ->
+    // In one step with the balance, so a watched address that is part of it is never counted next to it.
+    val covered = fresh.covered.takeIf { !account.watchOnly }
+    return copy(accounts = if (covered == null) accounts else accounts.map { w -> when {
+        !w.watchOnly || w.chain != account.chain -> w
+        // While the account's tokens could not be read, those of the watched address must not disappear from the total.
+        w.address in covered -> if (fresh.complete || fresh.unread != null) w.copy(includedIn = account.id) else w
+        else -> w.copy(includedIn = w.includedIn.takeIf { it != account.id })
+    } }, snapshots = snapshots + (account.id to merged.copy(covered = null, assets = merged.assets.map { a ->
         a.copy(quote = quotes[a.id] ?: if (PriceMapping.symbol(a) == null) Quote(BigDecimal.ZERO, QuoteState.MISSING, now) else null)
     })))
 }

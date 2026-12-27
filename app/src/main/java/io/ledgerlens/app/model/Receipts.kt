@@ -11,6 +11,12 @@ data class Receipt(val txid: String, val accountId: String, val chain: Chain, va
 /** [at] is the last success and [attemptedAt] the last try. [more] means older receipts exist that were not loaded. */
 data class ReceiptLog(val rows: List<Receipt> = emptyList(), val at: Long = 0, val attemptedAt: Long = 0, val error: String? = null, val more: Boolean = false)
 
+/** Received payments of [accounts]. A watched address inside an imported account has the same payments, so each is listed once. */
+fun PortfolioState.receivedBy(accounts: List<Account>): List<Receipt> = accounts.flatMap { a ->
+    val listed = holder(a)?.let { receipts[it.id] }?.rows.orEmpty().map { it.txid to it.contract }.toSet()
+    receipts[a.id]?.rows.orEmpty().filter { (it.txid to it.contract) !in listed }
+}
+
 const val RECEIPT_LIMIT = 200
 const val RECEIPT_KEY_NEEDED = "Ethereum receipts need an Alchemy key"
 /** Address scans are slow, so opening the page only queries again after a while. Failures may retry sooner. */

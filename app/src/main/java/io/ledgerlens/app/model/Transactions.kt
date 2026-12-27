@@ -4,6 +4,8 @@ import org.json.JSONObject
 import java.math.BigDecimal
 
 const val NIGHT_UNIT = "0691b2fecca1ac4f53cb6dfb00b7013e561d1f34403b957cbb5af1fa4e49474854"
+/** NIGHT has a price and can be sent, so its scale never depends on a token registry. Other tokens without a listed scale have none. */
+fun cardanoDecimals(unit: String, listed: Int?) = if (unit.equals(NIGHT_UNIT, ignoreCase = true)) 6 else listed ?: 0
 const val ETH_USDT = "0xdac17f958d2ee523a2206206994597c13d831ec7"
 const val TRON_USDT = "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t"
 fun canTransfer(asset: Asset) = if (asset.contract == null) asset.decimals == asset.chain.decimals && asset.symbol == asset.chain.symbol else asset.decimals == 6 && when (asset.chain) {

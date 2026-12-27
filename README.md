@@ -4,7 +4,7 @@
 
 Kotlin / Jetpack Compose Android companion for **Ledger Flex**. Import public keys over USB or Bluetooth, then view Bitcoin, Ethereum, TRON and Cardano mainnet holdings without keeping the device connected. Prices come exclusively from **Binance Spot**, denominated in USDT.
 
-**Current version: 0.11.1.** See the [changelog](CHANGELOG.md) (Traditional Chinese). The portfolio chart offers 1W / 1M / 3M / 6M estimates. Opt-in one-hour price rise and fall notifications remain available. BTC/Cardano support new receiving addresses within an imported Ledger account. Supported sending assets: Native SegWit BTC, ETH, TRX, ADA, Ethereum USDT, TRON USDT and Cardano NIGHT. Private wallet keys and recovery phrases never leave Ledger. Physical Flex signing and address display over USB and BLE still need device validation; the supplied APK is a debug test build. This independent project is not affiliated with Ledger or Binance.
+**Current version: 0.11.2.** See the [changelog](CHANGELOG.md) (Traditional Chinese). The portfolio chart offers 1W / 1M / 3M / 6M estimates. Opt-in one-hour price rise and fall notifications remain available. BTC/Cardano support new receiving addresses within an imported Ledger account. Supported sending assets: Native SegWit BTC, ETH, TRX, ADA, Ethereum USDT, TRON USDT and Cardano NIGHT. Private wallet keys and recovery phrases never leave Ledger. Physical Flex signing and address display over USB and BLE still need device validation; the supplied APK is a debug test build. This independent project is not affiliated with Ledger or Binance.
 
 ## Features
 
@@ -23,6 +23,14 @@ Kotlin / Jetpack Compose Android companion for **Ledger Flex**. Import public ke
 - Asset rows show their Binance Spot unit price. Unavailable balances/quotes display as unknown rather than zero; partial totals are labelled.
 - Android Keystore AES-GCM encryption for public keys, cached holdings and API credentials; app backup disabled.
 - Clearly marked, offline demo mode for previewing the interface.
+
+## Changed in v0.11.2
+
+- An emptied Cardano account no longer keeps its old NIGHT amount. When addresses exist past the scan limit, a token that is no longer found shows as unknown instead of its old amount.
+- A watched address that belongs to an imported Bitcoin or Cardano account is labelled and counted once, and its payments are listed once. Nothing is removed.
+- TWD amounts say so when the exchange rate could not be renewed, and the home screen shows the time of the rate.
+- In privacy mode, the review page covers the amount of a "maximum" transfer until it is asked for. Signing needs the amount to be shown first.
+- NIGHT always has six decimals, whatever a provider reports.
 
 ## Changed in v0.11.1
 

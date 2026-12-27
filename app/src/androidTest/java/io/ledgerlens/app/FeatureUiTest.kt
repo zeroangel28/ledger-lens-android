@@ -360,4 +360,30 @@ class FeatureUiTest {
         for ((name, state) in states) { compose.runOnIdle { shown = state }; assertEquals(name, expected, places()) }
         compose.runOnIdle { shown = states.getValue("error") }; compose.onNodeWithText("連不上查詢服務", substring = true).performScrollTo().assertIsDisplayed()
     }
+    @Test fun aWatchedAddressInsideAnImportedAccountSaysWhereItIsCounted() {
+        val own = Account("o", "我的比特幣", Chain.BTC, Chain.BTC.path(0), "k", "DEMO"); val w = Account("w", "舊地址", Chain.BTC, "", "", "DEMO2", watchOnly = true, includedIn = "o"); val q = Quote(BigDecimal(100), QuoteState.LIVE, 1)
+        fun holding(a: Account) = AccountSnapshot(listOf(nativePlaceholder(a).copy(quantity = BigDecimal.ONE, balanceKnown = true, quote = q)), at = 1)
+        fun paid(a: Account) = ReceiptLog(listOf(Receipt(txid, a.id, Chain.BTC, "BTC", "0.5", 1)), at = 1, attemptedAt = System.currentTimeMillis())
+        val state = PortfolioState(listOf(own, w), mapOf("o" to holding(own), "w" to holding(w)), Preferences(countWatched = true), receipts = mapOf("o" to paid(own), "w" to paid(w))); val label = "已算在「我的比特幣」裡"
+        compose.setContent { LensTheme("light") { LensApp(state, emptyList(), null, {}, {}, {}, {}, {}, {}, {}, {}, {}) } }
+        val header = compose.onNodeWithText("錢包總估值", substring = true).fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.Text].map { it.text }; assertTrue("$header", "100.00 USDT" in header); scrollTo(label).assertExists()
+        compose.onNodeWithText("活動").performClick(); compose.onAllNodesWithText("+0.5").assertCountEquals(1)
+        compose.onNodeWithText("帳戶").performClick(); compose.onNodeWithText(label, substring = true).assertIsDisplayed(); capture("v0112-included.png"); compose.onNodeWithText("舊地址").performClick(); compose.onNodeWithText("Bitcoin · 只觀察 · $label").assertIsDisplayed()
+    }
+    @Test fun anOldTwdRateIsNamedWhereverItIsUsedAndMovesNothing() {
+        val eth = Account("e", "主帳戶", Chain.ETH, Chain.ETH.path(0), "k", "DEMO"); val at = 1_700_000_000_000; val live = Quote(BigDecimal("32.1"), QuoteState.LIVE, at)
+        val state = PortfolioState(listOf(eth), mapOf("e" to AccountSnapshot(listOf(nativePlaceholder(eth).copy(quantity = BigDecimal(2), balanceKnown = true, quote = Quote(BigDecimal(5000), QuoteState.LIVE, at))), at = at)), Preferences(currency = "TWD"), twdRate = live)
+        val old = state.copy(twdRate = live.copy(state = QuoteState.STALE)); val note = " · 舊匯率"
+        var shown by mutableStateOf(state); compose.setContent { LensTheme("light") { LensApp(shown, emptyList(), null, {}, {}, {}, {}, {}, {}, {}, {}, {}) } }
+        fun button(text: String) = compose.onNodeWithText(text).getBoundsInRoot()
+        val send = button("傳送"); compose.onNodeWithText("匯率 " + time(at), substring = true).assertIsDisplayed(); absent("舊匯率")
+        compose.runOnIdle { shown = old }
+        compose.onAllNodesWithText("NT$ 321,000").onFirst().assertIsDisplayed(); compose.onNodeWithText("10,000.00 USDT · 舊匯率 1 USDT = NT$ 32.1").assertIsDisplayed(); compose.onNodeWithText("匯率 " + time(at), substring = true).assertIsDisplayed()
+        assertEquals("the buttons stay where they are", send, button("傳送")); capture("v0112-rate-home.png")
+        scrollTo("Ethereum · 5,000 USDT").performClick(); compose.onNodeWithText("≈ NT$ 321,000$note").assertIsDisplayed(); compose.onNodeWithContentDescription("返回").performClick()
+        compose.onNodeWithText("帳戶").performClick(); compose.onNodeWithText("舊匯率", substring = true).assertIsDisplayed(); capture("v0112-rate-accounts.png")
+        compose.onNodeWithText("主帳戶").performClick(); compose.onNodeWithText("估值$note").assertIsDisplayed()
+        compose.runOnIdle { shown = old.copy(preferences = old.preferences.copy(privacy = true)) }; absent("舊匯率")
+        compose.runOnIdle { shown = old.copy(preferences = Preferences()) }; absent("舊匯率")
+    }
 }

@@ -59,6 +59,7 @@ consumer 的教學在 [CONSUMER_GUIDE.md](CONSUMER_GUIDE.md)。他們只看得�
 | 1 | 0.10.0 | 27 |
 | 2 | 0.11.0 | 28 |
 | 不走整套流程 | 0.11.1 | 29 |
+| 不走整套流程 | 0.11.2 | 30 |
 
 之後的版本，versionCode 依序加 1。
 

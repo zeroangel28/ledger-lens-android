@@ -38,7 +38,7 @@ class EncryptedStore(context: Context) {
     }
     companion object {
         fun encode(s: PortfolioState): JSONObject {
-            val accounts = JSONArray(s.accounts.map { a -> JSONObject().put("id", a.id).put("name", a.name).put("chain", a.chain.name).put("path", a.path).put("key", a.publicKey).put("address", a.address).put("at", a.importedAt).put("receiveIndex", a.receiveIndex).put("watchOnly", a.watchOnly) })
+            val accounts = JSONArray(s.accounts.map { a -> JSONObject().put("id", a.id).put("name", a.name).put("chain", a.chain.name).put("path", a.path).put("key", a.publicKey).put("address", a.address).put("at", a.importedAt).put("receiveIndex", a.receiveIndex).put("watchOnly", a.watchOnly).put("includedIn", a.includedIn) })
             val p = s.preferences
             val prefs = JSONObject().put("language", p.language).put("theme", p.theme).put("zeroBalance", p.hideZeroBalance).put("zeroValue", p.hideZeroValue).put("hidden", p.revealHidden).put("privacy", p.privacy).put("gap", p.scanGap).put("max", p.scanMax).put("blockfrost", p.blockfrostKey).put("alchemy", p.alchemyKey).put("tronGrid", p.tronGridKey)
                 .put("currency", p.currency).put("countWatched", p.countWatched).put("appLock", p.appLock).put("lockGrace", p.lockGraceMinutes).put("redUp", p.redUp)
@@ -62,7 +62,7 @@ class EncryptedStore(context: Context) {
         }
         fun decode(root: JSONObject): PortfolioState {
             require(root.getInt("schema") == 1)
-            val accounts = root.getJSONArray("accounts").let { rows -> (0 until rows.length()).map { rows.getJSONObject(it).let { a -> Account(a.getString("id"), a.getString("name"), Chain.valueOf(a.getString("chain")), a.getString("path"), a.getString("key"), a.getString("address"), a.getLong("at"), a.optInt("receiveIndex", 0).also { require(it in 0..MAX_RECEIVE_INDEX) }, a.optBoolean("watchOnly")) } } }
+            val accounts = root.getJSONArray("accounts").let { rows -> (0 until rows.length()).map { rows.getJSONObject(it).let { a -> Account(a.getString("id"), a.getString("name"), Chain.valueOf(a.getString("chain")), a.getString("path"), a.getString("key"), a.getString("address"), a.getLong("at"), a.optInt("receiveIndex", 0).also { require(it in 0..MAX_RECEIVE_INDEX) }, a.optBoolean("watchOnly"), a.optString("includedIn").takeIf { it.isNotEmpty() }) } } }
             val p = root.getJSONObject("preferences")
             val preferences = Preferences(p.optString("language", "zh-TW"), p.optString("theme", "system"), p.optBoolean("zeroBalance"), p.optBoolean("zeroValue"), p.optBoolean("hidden"), p.optBoolean("privacy"), p.optInt("gap", 20).coerceIn(5, 100), p.optInt("max", 200).coerceIn(20, 1000), p.optString("blockfrost"), p.optString("alchemy"), p.optString("tronGrid"),
                 p.optString("currency", "USDT").takeIf { it == "TWD" } ?: "USDT", p.optBoolean("countWatched"), p.optBoolean("appLock", true), p.optInt("lockGrace", 5).takeIf { it in LOCK_GRACE_MINUTES } ?: 5, p.optBoolean("redUp", true))
