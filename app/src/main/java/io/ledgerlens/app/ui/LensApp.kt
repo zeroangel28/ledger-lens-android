@@ -198,7 +198,7 @@ private const val SETTINGS = 2
 }
 
 internal fun Collection<Account>.chainTitles() = map { it.chain.title }.distinct().joinToString("、")
-private fun PortfolioState.missingBalance(accountId: String, s: Strings) = s[if (balanceWork[accountId] == BalanceStage.MAIN) "balanceLoading" else "unknownBalance"]
+private fun PortfolioState.missingBalance(accountId: String, s: Strings) = s[if (readingBalance(accountId)) "balanceLoading" else "unknownBalance"]
 @Composable internal fun LoadingLine(text: String) = Column(Modifier.fillMaxWidth().padding(vertical = 8.dp).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }, verticalArrangement = Arrangement.spacedBy(8.dp)) { LinearProgressIndicator(Modifier.fillMaxWidth()); Text(text, style = MaterialTheme.typography.bodyMedium) }
 private fun stakingLabel(asset: Asset, s: Strings) = if (asset.isStaking) " · " + s[asset.contract!!] else ""
 /** Null hides the row when the balance or price is unknown, so a missing value never looks like zero. */
@@ -213,6 +213,7 @@ private fun inCurrency(value: BigDecimal, state: PortfolioState): String {
 }
 
 @Composable private fun Coin(symbol: String, chain: Chain) {
+    if (isUnnamed(symbol)) return UnknownCoin()
     val color = when (chain) { Chain.BTC -> Color(0xFFB25A00); Chain.ETH -> Color(0xFF5A6178); Chain.TRON -> Color(0xFFBF2630); Chain.ADA -> Color(0xFF1267B8) }
     Box(Modifier.size(40.dp).background(color, CircleShape), contentAlignment = Alignment.Center) { Text(symbol.take(4), color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1) }
 }
@@ -247,9 +248,10 @@ private fun inCurrency(value: BigDecimal, state: PortfolioState): String {
 }
 @Composable private fun AssetRow(asset: Asset, state: PortfolioState, s: Strings, onClick: () -> Unit) {
     val privacy = state.preferences.privacy; val account = state.accounts.find { it.id == asset.accountId }
-    val price = when { privacy -> null; asset.quote == null || asset.quote.state == QuoteState.MISSING -> s["noPrice"]; else -> quantity(asset.quote.price) + " USDT" + if (asset.quote.state == QuoteState.STALE) " · " + s["stale"] else "" }
+    // "No price" next to a balance or price that is still being read would look like a final answer.
+    val price = when { privacy -> null; asset.quote == null || asset.quote.state == QuoteState.MISSING -> s["noPrice"].takeIf { asset.balanceKnown && (asset.quote != null || !state.readingBalance(asset.accountId)) }; else -> quantity(asset.quote.price) + " USDT" + if (asset.quote.state == QuoteState.STALE) " · " + s["stale"] else "" }
     val several = state.accounts.count { it.chain == asset.chain } > 1
-    val subtitle = listOfNotNull(asset.chain.title, if (account?.watchOnly == true) s["watchTag"] else null, account?.name.takeIf { (several || account?.watchOnly == true) && it != asset.chain.title }, s["hidden"].takeIf { asset.hidden }, price).joinToString(" · ")
+    val subtitle = listOfNotNull(asset.chain.title, unnamedContract(asset.symbol, asset.contract), if (account?.watchOnly == true) s["watchTag"] else null, account?.name.takeIf { (several || account?.watchOnly == true) && it != asset.chain.title }, s["hidden"].takeIf { asset.hidden }, price).joinToString(" · ")
     val amount = if (privacy) "••••" else if (!asset.balanceKnown) state.missingBalance(asset.accountId, s) else groupDigits(shortQuantity(asset.quantity)) + " " + tokenLabel(asset.symbol, s)
     val value = assetValue(asset, state)
     val change = if (privacy) null else priceDayChange(asset, state.dayOpens)?.let { buildAnnotatedString { withStyle(SpanStyle(color = moveColor(it, state.preferences.redUp), fontWeight = FontWeight.Medium)) { append(signedPercent(it)) } } }
@@ -307,7 +309,8 @@ private fun inCurrency(value: BigDecimal, state: PortfolioState): String {
             val naming = state.accounts.filter { state.balanceWork[it.id] == BalanceStage.TOKENS }
             // Watched addresses cannot send anyway, so the grey button needs no explanation for them.
             if (naming.isNotEmpty()) item { Box(Modifier.padding(bottom = 12.dp)) { Notice(s["tokensLoading"] + naming.chainTitles() + if (state.accounts.any { !it.watchOnly }) "\n" + s["sendWaits"] else "", Icons.Outlined.HourglassTop) } }
-            if (state.accounts.any { it.id !in state.balanceWork && state.snapshots[it.id]?.tokensUnread == true }) item { Box(Modifier.padding(bottom = 12.dp)) { Notice(s["tokensUnread"], Icons.Outlined.Info) } }
+            // A failed update has its own explanation below.
+            if (state.accounts.any { it.id !in state.balanceWork && state.snapshots[it.id]?.let { snap -> snap.tokensUnread && snap.error == null && snap.warning == null } == true }) item { Box(Modifier.padding(bottom = 12.dp)) { Notice(s["tokensUnread"], Icons.Outlined.Info) } }
             item { HomeProblems(state, s, preview, onSources) }
             val slices = if (state.preferences.privacy) emptyList() else allocation(state)
             if (slices.size > 1) item { AllocationCard(slices, s, onAllocation) }
@@ -396,7 +399,7 @@ private fun inCurrency(value: BigDecimal, state: PortfolioState): String {
     ListRow(s["send"] + " " + r.symbol, s["short" + r.status.name] + " · " + timestamp(r.createdAt), onClick, { Coin(r.symbol, r.chain) }, if (privacy) "••••" else "−" + groupDigits(r.amount), alert = r.status == TransferStatus.FAILED || r.status == TransferStatus.UNKNOWN)
 @Composable private fun ReceiptRow(r: Receipt, state: PortfolioState, s: Strings, onClick: () -> Unit) {
     val account = state.accounts.find { it.id == r.accountId }?.name?.takeIf { state.accounts.count { a -> a.chain == r.chain } > 1 }
-    ListRow(s["received"] + " " + r.symbol, listOfNotNull(s["unverified"].takeIf { !r.verified }, r.chain.title.takeIf { r.contract != null }, account, receivedAt(r.at)).joinToString(" · "), onClick, { if (r.verified) Coin(r.symbol, r.chain) else UnknownCoin() }, if (state.preferences.privacy) "••••" else "+" + groupDigits(shortQuantity(BigDecimal(r.amount))), alert = !r.verified)
+    ListRow(s["received"] + " " + tokenLabel(r.symbol, s), listOfNotNull(s["unverified"].takeIf { !r.verified }, r.chain.title.takeIf { r.contract != null }, unnamedContract(r.symbol, r.contract), account, receivedAt(r.at)).joinToString(" · "), onClick, { if (r.verified) Coin(r.symbol, r.chain) else UnknownCoin() }, if (state.preferences.privacy) "••••" else "+" + groupDigits(shortQuantity(BigDecimal(r.amount))), alert = !r.verified)
 }
 @Composable private fun Activity(state: PortfolioState, s: Strings, preview: Boolean, onPreview: () -> Unit, modifier: Modifier, kind: String, onKind: (String) -> Unit, chain: String?, onChain: (String?) -> Unit, onSources: () -> Unit, onReceipt: (Receipt) -> Unit, onOpen: (TransferRecord) -> Unit) {
     var unverified by rememberSaveable { mutableStateOf(false) }
