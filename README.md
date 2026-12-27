@@ -2,7 +2,7 @@
 
 Kotlin / Jetpack Compose Android companion for **Ledger Flex**. Import public keys over USB or Bluetooth, then view Bitcoin, Ethereum, TRON and Cardano mainnet holdings without keeping the device connected. Prices come exclusively from **Binance Spot**, denominated in USDT.
 
-**Current version: 0.10.0.** See the [changelog](CHANGELOG.md) (Traditional Chinese). The portfolio chart offers 1W / 1M / 3M / 6M estimates. Opt-in one-hour price rise and fall notifications remain available. BTC/Cardano support new receiving addresses within an imported Ledger account. Supported sending assets: Native SegWit BTC, ETH, TRX, ADA, Ethereum USDT, TRON USDT and Cardano NIGHT. Private wallet keys and recovery phrases never leave Ledger. Physical Flex signing and address display over USB and BLE still need device validation; the supplied APK is a debug test build. This independent project is not affiliated with Ledger or Binance.
+**Current version: 0.11.0.** See the [changelog](CHANGELOG.md) (Traditional Chinese). The portfolio chart offers 1W / 1M / 3M / 6M estimates. Opt-in one-hour price rise and fall notifications remain available. BTC/Cardano support new receiving addresses within an imported Ledger account. Supported sending assets: Native SegWit BTC, ETH, TRX, ADA, Ethereum USDT, TRON USDT and Cardano NIGHT. Private wallet keys and recovery phrases never leave Ledger. Physical Flex signing and address display over USB and BLE still need device validation; the supplied APK is a debug test build. This independent project is not affiliated with Ledger or Binance.
 
 ## Features
 
@@ -21,6 +21,14 @@ Kotlin / Jetpack Compose Android companion for **Ledger Flex**. Import public ke
 - Asset rows show their Binance Spot unit price. Unavailable balances/quotes display as unknown rather than zero; partial totals are labelled.
 - Android Keystore AES-GCM encryption for public keys, cached holdings and API credentials; app backup disabled.
 - Clearly marked, offline demo mode for previewing the interface.
+
+## Changed in v0.11.0
+
+- Accounts show their estimated value and native-coin balance, in the list and on the account page. Unknown balances are never shown as 0, and incomplete estimates are labelled.
+- Large system fonts no longer break a number in the middle: amounts wrap before the unit or shrink. The send confirmation page is unchanged.
+- The demo mode also covers Activity and Accounts, is labelled on every page, stores nothing and queries nothing. Adding an account leaves it automatically.
+- The app says what to prepare before importing from Ledger, and uses plainer words in several explanations.
+- A failed update shows one short explanation on the home screen: what failed, why, what is kept and how to retry. Provider messages are folded under "Technical details" on the other pages.
 
 ## Changed in v0.10.0
 
