@@ -44,6 +44,8 @@ private val big = Modifier.fillMaxWidth().heightIn(min = 52.dp)
     TransferWindow(s[when (page) { "watch" -> "addWatch"; "fresh" -> "addFresh"; else -> "addAccount" }], s, false, { if (page == "choose") onClose() else page = "choose" }) {
         when (page) {
             "choose" -> Column {
+                Preparation(s)
+                HorizontalDivider(Modifier.padding(top = 20.dp))
                 Choice(s["addLedger"], s["addLedgerHint"], Icons.Outlined.Usb, !busy, onLedger)
                 Choice(s["addWatch"], s["addWatchHint"], Icons.Outlined.Visibility) { page = "watch" }
                 Choice(s["addFresh"], s["addFreshHint"], Icons.Outlined.Info) { page = "fresh" }
