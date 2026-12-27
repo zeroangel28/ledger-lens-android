@@ -94,7 +94,7 @@ class FitTextUiTest {
             press("資產佔比"); compose.onNodeWithText(s["allocationBasis"]).assertExists(); assertNumbersWhole("$at allocation"); back()
             for (chain in listOf("Bitcoin ·", "Ethereum ·", "TRON ·", "Cardano ·")) { press(chain); compose.onNodeWithText("手續費用什麼付").assertExists(); assertNumbersWhole("$at $chain"); back() }
             press("傳送"); compose.onNodeWithText(s["pickSend"]).assertExists(); assertNumbersWhole("$at pick"); back()
-            press("活動"); compose.onNodeWithText("+32,345,678,901.123456").assertExists(); assertNumbersWhole("$at activity")
+            press("活動"); compose.onAllNodes(hasScrollToNodeAction()).onLast().performScrollToNode(hasText("+32,345,678,901.123456")); compose.onNodeWithText("+32,345,678,901.123456").assertExists(); assertNumbersWhole("$at activity")
             press("−12,345,678,901.123456"); compose.onNodeWithText("−12,345,678,901.123456 TRX").assertExists(); assertNumbersWhole("$at transfer"); back()
             press("+32,345,678,901.123456"); compose.onNodeWithText("+32,345,678,901.123456 ADA").assertExists(); assertNumbersWhole("$at receipt"); back()
             press("帳戶"); compose.onNodeWithText("99,999,999,999.123456 TRX").assertExists(); assertNumbersWhole("$at accounts")

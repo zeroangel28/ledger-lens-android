@@ -37,6 +37,15 @@ class PreviewModeUiTest {
     private fun absent(vararg texts: String) = texts.forEach { compose.onAllNodesWithText(it, substring = true).assertCountEquals(0) }
     private fun back() = compose.onNodeWithContentDescription("返回").performClick()
 
+    @Test fun demoAccountsShowTheSameNumbersAsHome() {
+        open(); preview(); val rows = listOf("7,750.00 USDT" to "0.125 BTC", "4,416.00 USDT" to "1.84 ETH", "360.00 USDT" to "2,400 TRX", "306.00 USDT" to "850 ADA")
+        for (page in listOf("資產", "帳戶")) { tab(page); for ((value, quantity) in rows) { scrollTo(value).assertExists(); scrollTo(quantity).assertExists() } }
+    }
+    @Test fun demoAccountAndAssetDetailsAreLabelledAndReadOnly() {
+        open(); preview(); val buttons = arrayOf("接收", "複製地址", "改名", "移除帳戶", "隱藏此資產", "Mainnet")
+        tab("帳戶"); scrollTo("Bitcoin 1").performClick(); compose.onAllNodesWithText(label).assertCountEquals(2); absent(*buttons); back()
+        tab("資產"); scrollTo("0.125 BTC").performClick(); compose.onAllNodesWithText(label).onLast().assertIsDisplayed(); compose.onNodeWithText("這個資產的紀錄").performScrollTo().assertIsDisplayed(); absent(*buttons)
+    }
     @Test fun everyPageShowsLabelledDemoDataAndNothingIsQueried() {
         open(); preview(); compose.onNodeWithText(label).assertIsDisplayed(); compose.onNodeWithContentDescription("更新價格與餘額").assertIsNotEnabled()
         tab("活動"); compose.onNodeWithText(label).assertIsDisplayed(); compose.onNodeWithText(exit).assertIsDisplayed(); compose.onNodeWithContentDescription("更新交易與收款").assertIsNotEnabled()
