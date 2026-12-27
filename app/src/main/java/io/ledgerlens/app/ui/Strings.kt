@@ -4,31 +4,42 @@ import io.ledgerlens.app.model.TOKENS_UNREAD
 import io.ledgerlens.app.model.ledgerProblem
 
 class Strings(private val language: String) {
-    /** Android words the same broken connection in many ways. Binance and Ledger problems have advice of their own. */
-    private fun connectionLost(error: String) = lostConnection.any { error.contains(it, ignoreCase = true) } && !error.contains("binance") && ledgerProblem(error) == null
-    fun explain(error: String): String = when {
-        // The marker is for the app only; what stopped the reading, if anything, comes before it.
-        error.endsWith(TOKENS_UNREAD) -> listOfNotNull(error.removeSuffix(TOKENS_UNREAD).trim().ifEmpty { null }?.let(::explain), get("tokensUnread")).joinToString("\n")
-        error.contains("Account balance update in progress") -> get("accountBusy")
-        error.contains("Price alert notifications blocked") -> get("alertBlocked")
-        error.contains("Price alert storage unavailable") -> get("alertStorageError")
-        error.contains("Background test requires leaving the app") -> get("backgroundTestLeaveApp")
-        error.contains("Unused receiving address gap reached") -> get("receiveGap")
-        error.contains("Receiving address scan limit reached") -> get("receiveLimit")
-        error.contains("api.trongrid.io") && error.contains("HTTP 429") -> get("tronBusy")
-        connectionLost(error) -> get("networkDown") + "\n" + error
-        error.contains("eth.blockscout.com") -> get("blockscoutDown") + "\n" + error
-        error.contains("api.trongrid.io") && (error.contains("HTTP 403") || error.contains("HTTP 401")) -> get("tronLimited") + "\n" + error
-        error.contains("Invalid watch address") -> get("invalidAddress")
-        ledgerProblem(error) != null -> get("problem" + ledgerProblem(error)!!.name)
-        error.contains("binance") -> get("binanceUnavailable") + "\n" + error
-        else -> error
+    /** Android words the same broken connection in many ways. */
+    internal fun offline(error: String) = lostConnection.any { error.contains(it, ignoreCase = true) }
+    private fun advice(error: String): String? = when {
+        error.contains("Account balance update in progress") -> "accountBusy"
+        error.contains("Price alert notifications blocked") -> "alertBlocked"
+        error.contains("Price alert storage unavailable") -> "alertStorageError"
+        error.contains("Background test requires leaving the app") -> "backgroundTestLeaveApp"
+        error.contains("Unused receiving address gap reached") -> "receiveGap"
+        error.contains("Receiving address scan limit reached") -> "receiveLimit"
+        error.contains("api.trongrid.io") && error.contains("HTTP 429") -> "tronBusy"
+        // Binance and Ledger problems have advice of their own.
+        offline(error) && !error.contains("binance") && ledgerProblem(error) == null -> "networkDown"
+        error.contains("eth.blockscout.com") -> "blockscoutDown"
+        error.contains("api.trongrid.io") && (error.contains("HTTP 403") || error.contains("HTTP 401")) -> "tronLimited"
+        error.contains("Invalid watch address") -> "invalidAddress"
+        ledgerProblem(error) != null -> "problem" + ledgerProblem(error)!!.name
+        error.contains("binance") -> "binanceUnavailable"
+        else -> null
     }
+    fun explain(error: String): String {
+        // The marker is for the app only; what stopped the reading, if anything, comes before it.
+        if (error.endsWith(TOKENS_UNREAD)) return listOfNotNull(error.removeSuffix(TOKENS_UNREAD).trim().ifEmpty { null }?.let(::explain), get("tokensUnread")).joinToString("\n")
+        val key = advice(error) ?: return error
+        return if (key in listOf("networkDown", "blockscoutDown", "tronLimited", "binanceUnavailable")) get(key) + "\n" + error else get(key)
+    }
+    /** Never contains the provider's own words. Several failures are kept as lines of one text, and each may have its own reason. */
+    fun plain(error: String): String = error.lines().filter { it.isNotBlank() && it != TOKENS_UNREAD }
+        .map { get(advice(it) ?: if (httpStatus.containsMatchIn(it)) "failRefused" else "failUnknown") }.distinct().joinToString("\n")
+    /** Sentences that share a line. */
+    internal fun sentences(vararg parts: String?) = parts.filterNotNull().joinToString(if (language == "en") " " else "")
     operator fun get(key: String): String {
         val row = rows[key] ?: return key
         return row[when(language) { "zh-CN" -> 1; "en" -> 2; else -> 0 }]
     }
     companion object {
+        private val httpStatus = Regex("HTTP [45]\\d\\d")
         private val lostConnection = listOf("unable to resolve host", "failed to connect", "timeout", "timed out", "network is unreachable", "no route to host", "connection abort", "connection reset",
             "connection refused", "connection closed", "socket closed", "broken pipe", "unexpected end of stream", "stream was reset")
         private val rows = mapOf(
@@ -69,7 +80,7 @@ class Strings(private val language: String) {
             "historyTable" to listOf("查看每日資料", "查看每日数据", "View daily data"),
             "historyEmpty" to listOf("取得持倉後可查看歷史估值。", "获取持仓后可查看历史估值。", "Load holdings to view their historical estimate."),
             "historyUnknown" to listOf("餘額未知的項目未納入；此圖可能只是部分持倉的估值。", "余额未知的项目未计入；此图可能只是部分持仓的估值。", "Unknown balances are excluded; this chart may value only part of your portfolio."),
-            "historyError" to listOf("部分歷史價格未能更新；保留可用快取，無資料的部分以 0 計算。", "部分历史价格未能更新；保留可用缓存，无数据的部分以 0 计算。", "Some historical prices could not refresh. Available cached prices are retained; absent data is valued at 0."),
+            "historyError" to listOf("部分歷史價格沒有更新。有價格的日期照常顯示，沒有的以 0 計算。", "部分历史价格没有更新。有价格的日期照常显示，没有的以 0 计算。", "Some historical prices were not updated. Dates with a price are shown as usual; the rest are valued at 0."),
             "historyRetry" to listOf("重試歷史價格", "重试历史价格", "Retry historical prices"),
             "historyMethod" to listOf("以目前幣數回推，包含隱藏資產；不代表實際歷史持倉或投資損益。過去使用 UTC 日收盤價，今日使用有效現貨報價，USDT 固定為 1。歷史價格每 UTC 日快取一次，切換期間不重查。", "按当前币数回推，包含隐藏资产；不代表实际历史持仓或投资盈亏。过去使用 UTC 日收盘价，今日使用有效现货报价，USDT 固定为 1。历史价格每 UTC 日缓存一次，切换区间不重查。", "Uses fixed current quantities, including hidden assets; this is not actual historical holdings or investment profit/loss. Past dates use UTC daily closes; today uses valid Spot quotes. USDT equals 1. History caches per UTC day; range changes make no new requests."),
             "priceAlerts" to listOf("價格漲跌提醒", "价格涨跌提醒", "Price movement alerts"),
@@ -166,7 +177,7 @@ class Strings(private val language: String) {
             "knownSubtotal" to listOf("已取得資料的估值", "已取得数据的估值", "VALUE OF AVAILABLE DATA"),
             "unknownBalance" to listOf("餘額尚未取得", "余额尚未获取", "Balance unavailable"),
             "paxgUnverified" to listOf("部分 ETH 帳戶無法確認 PAXG 餘額，數量可能過期。請至「帳戶」查看詳情。", "部分 ETH 账户无法确认 PAXG 余额，数量可能过期。请到「账户」查看详情。", "PAXG balances may be outdated for some ETH accounts. See Accounts for details."),
-            "partialSync" to listOf("部分查詢未完成，已取得資料與上次持倉保留", "部分查询未完成，已取得数据与上次持仓保留", "Partial sync; available data and previous holdings retained"),
+            "partialSync" to listOf("部分餘額沒有更新。", "部分余额没有更新。", "Some balances were not updated."),
             "tronLimited" to listOf("TronGrid 拒絕或限制查詢。請在設定填入有效的 TronGrid API key，儲存後稍候再更新。", "TronGrid 拒绝或限制查询。请在设置填写有效的 TronGrid API key，保存后稍候再更新。", "TronGrid restricted this query. Add a valid TronGrid API key in Settings, save, then retry after the cooldown."),
             "binanceUnavailable" to listOf("無法取得 Binance 現貨報價；這不代表價格為零。請稍後更新並確認網路能連接 Binance。", "无法获取 Binance 现货报价；这不代表价格为零。请稍后更新并确认网络能连接 Binance。", "Binance Spot is unavailable; this does not mean the price is zero. Retry later and check network access to Binance."),
             "cardanoSync" to listOf("Cardano 已取消每日同步限制；按首頁右上角的更新即可重新查詢。API 限流時會保留舊資料並顯示原因。", "Cardano 已取消每日同步限制；点击首页右上角的更新即可重新查询。API 限流时会保留旧数据并显示原因。", "Cardano has no daily sync lock. Use refresh on the home screen to query balances again. Provider rate limits retain cached data and show an error."),
@@ -210,8 +221,8 @@ class Strings(private val language: String) {
             "close" to listOf("關閉", "关闭", "Close"),
             "copy" to listOf("複製地址", "复制地址", "Copy address"),
             "path" to listOf("衍生路徑", "派生路径", "Derivation path"),
-            "syncError" to listOf("持倉更新失敗，保留上次資料", "持仓更新失败，保留上次数据", "Balance update failed; previous data retained"),
-            "priceError" to listOf("報價更新失敗，保留上次價格", "报价更新失败，保留上次价格", "Price update failed; previous prices retained"),
+            "syncError" to listOf("餘額沒有更新。", "余额没有更新。", "The balance was not updated."),
+            "priceError" to listOf("報價沒有更新。", "报价没有更新。", "Prices were not updated."),
             "scanLimited" to listOf("地址驗證範圍有限；請增加掃描上限", "地址验证范围有限；请增加扫描上限", "Address validation capped; increase the scan limit"),
             "partial" to listOf("部分資料尚未取得，總額可能不完整", "部分数据尚未获取，总额可能不完整", "Some data is unavailable; total may be incomplete"),
             "usb" to listOf("使用 USB 連接", "使用 USB 连接", "Connect via USB"),
@@ -428,6 +439,17 @@ class Strings(private val language: String) {
             "tronBusy" to listOf("TronGrid 查詢太頻繁，暫停約 30 秒。這不代表 API key 有問題，稍後再更新即可。", "TronGrid 查询太频繁，暂停约 30 秒。这不代表 API key 有问题，稍后再更新即可。", "TronGrid paused queries for about 30 seconds. Your API key is fine; refresh again shortly."),
             "blockscoutDown" to listOf("Ethereum 代幣索引 Blockscout 目前拒絕連線。常用代幣已改從鏈上讀取。", "Ethereum 代币索引 Blockscout 目前拒绝连接。常用代币已改从链上读取。", "The Blockscout token index refused the connection. Common tokens are read on-chain instead."),
             "minorTokens" to listOf("部分沒有報價的代幣還沒讀到，不影響總估值。", "部分没有报价的代币还没读到，不影响总估值。", "Some tokens without a price were not read. The total is unaffected."),
+            "failUnknown" to listOf("原因不明。", "原因不明。", "The reason is unknown."),
+            "failRefused" to listOf("查詢服務沒有接受這次查詢，可能是查詢太頻繁、金鑰無效或服務故障。", "查询服务没有接受这次查询，可能是查询太频繁、密钥无效或服务故障。", "The data service did not accept the query. It may be too many queries, an invalid key or an outage."),
+            "failNoBalance" to listOf("還沒有取得過餘額，不代表沒有資產。", "还没有获取过余额，不代表没有资产。", "No balance has been read yet. This does not mean there are no assets."),
+            "failSomeKept" to listOf("取得過的餘額沒有改變，其他的還不知道有多少。", "获取过的余额没有改变，其他的还不知道有多少。", "Balances read earlier are unchanged. The others are still unknown."),
+            "failPartKept" to listOf("讀到的部分已經更新，其他維持原樣。", "读到的部分已经更新，其他维持原样。", "What could be read is up to date. The rest is as it was."),
+            "failPriceToo" to listOf("報價也沒有更新。", "报价也没有更新。", "Prices were not updated either."),
+            "failPriceKept" to listOf("價格沿用上次的報價。", "价格沿用上次的报价。", "Last known prices are used."),
+            "failPriceNone" to listOf("沒有更早的報價可用。", "没有更早的报价可用。", "There are no earlier prices to use."),
+            "failDetails" to listOf("技術細節", "技术细节", "Technical details"),
+            "tokenBroken" to listOf("有代幣的合約資料不完整，無法顯示，再更新也不會出現。不影響總估值。", "有代币的合约数据不完整，无法显示，再更新也不会出现。不影响总估值。", "Some tokens have incomplete contract data and cannot be shown. Refreshing will not bring them back. The total is unaffected."),
+            "tokenUnnamed" to listOf("未命名代幣", "未命名代币", "Unnamed token"),
             "priceTime" to listOf("報價時間", "报价时间", "Price timestamp"),
             "balanceLoading" to listOf("正在查詢餘額…", "正在查询余额…", "Checking balance…"),
             "tokensLoading" to listOf("主要餘額已更新。其他代幣還在讀取，清單還沒列完：", "主要余额已更新。其他代币仍在读取，列表还没列完：", "Main balances are up to date. Other tokens are still loading, so the list is not complete: "),
