@@ -250,13 +250,13 @@ class ChainBalances(private val http: Http, cachedTokens: Map<String, TokenMeta>
         val endpoint = "https://api.trongrid.io/v1/accounts/${a.address}"
         val response = readTronIndex("$endpoint?only_confirmed=true", headers)
         val rows = response.getJSONArray("data")
-        if (rows.length() == 0) return BalanceRead(AccountSnapshot(listOf(native(a, BigDecimal.ZERO))))
-        check(rows.length() == 1) { "Unexpected TronGrid account response" }
-        val row = rows.getJSONObject(0)
+        check(rows.length() <= 1) { "Unexpected TronGrid account response" }
+        // An address without any TRX yet is not listed as an account, but it can already hold tokens.
+        val row = if (rows.length() == 0) JSONObject() else rows.getJSONObject(0)
         val assets = mutableListOf(native(a, rawAmount(row.optString("balance", "0"), 6)))
         val warnings = mutableListOf<String>()
         val pending = linkedMapOf<String, String>()
-        try { assets += tronStaking(a, row, headers) }
+        if (rows.length() == 1) try { assets += tronStaking(a, row, headers) }
         catch (e: CancellationException) { throw e }
         catch (e: Exception) { warnings += "TRON staking: " + (e.message ?: "query failed") }
         val usdt = "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t"

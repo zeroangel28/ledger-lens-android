@@ -22,7 +22,7 @@ class TransactionData(private val http: Http) {
         check(!row.has("error")) { "Ethereum RPC rejected $method: ${row.optJSONObject("error")?.optString("message")}" }
         return row.get("result")
     }
-    private suspend fun tron(p: Preferences, method: String, body: JSONObject) = JSONObject(http.post("https://api.trongrid.io/wallet/$method", body.toString(), tronHeaders(p))).also {
+    private suspend fun tron(p: Preferences, method: String, body: JSONObject, api: String = "wallet") = JSONObject(http.post("https://api.trongrid.io/$api/$method", body.toString(), tronHeaders(p))).also {
         check(!it.has("Error")) { "TRON query failed: ${it.optString("Error")}" }
     }
     suspend fun prepare(a: Account, asset: Asset, recipient: String, units: BigInteger, maximum: Boolean, p: Preferences): JSONObject {
@@ -198,12 +198,12 @@ class TransactionData(private val http: Http) {
             Chain.ETH -> {
                 val body = JSONObject().put("jsonrpc", "2.0").put("id", 1).put("method", "eth_sendRawTransaction").put("params", JSONArray().put(raw))
                 val result = JSONObject(http.submit(ethUrl(p), body.toString().toByteArray(), "application/json"))
-                check(!result.has("error")) { "Ethereum submission rejected: ${result.optJSONObject("error")?.optString("message")}" }
+                if (result.has("error")) result.optJSONObject("error")?.optString("message").orEmpty().let { said -> declined("Ethereum submission rejected: $said", ethRefusals.any { said.contains(it, true) }) }
                 result.getString("result")
             }
             Chain.TRON -> {
                 val result = JSONObject(http.submit("https://api.trongrid.io/wallet/broadcasttransaction", raw.toByteArray(), "application/json", tronHeaders(p)))
-                check(result.optBoolean("result")) { "TRON submission rejected: ${result.optString("code")}" }
+                if (!result.optBoolean("result")) result.optString("code").let { declined("TRON submission rejected: $it", it in tronRefusals) }
                 result.optString("txid", expectedId)
             }
             Chain.ADA -> if (p.blockfrostKey.isBlank()) http.submit("$koios/submittx", raw.unhex(), "application/cbor").trim().trim('"')
@@ -211,25 +211,78 @@ class TransactionData(private val http: Http) {
         }
         check(response.lowercase() == expectedId.lowercase()) { "Node returned a different transaction ID; query status before retrying" }
     }
-    suspend fun status(record: TransferRecord, p: Preferences): TransferStatus = when (record.chain) {
-        Chain.BTC -> {
-            try { if (JSONObject(http.get("https://mempool.space/api/tx/${record.txid}/status")).getBoolean("confirmed")) TransferStatus.CONFIRMED else TransferStatus.PENDING }
-            catch (e: ApiException) { if (e.status == 404) record.status else throw e }
+    /** Only answers that rule the transaction out count as a refusal. Busy servers, timeouts and "already known" do not, nor do HTTP errors: their reason is not kept. */
+    private val ethRefusals = listOf("insufficient funds", "underpriced", "intrinsic gas too low", "less than block base fee", "exceeds block gas limit")
+    private val tronRefusals = setOf("SIGERROR", "CONTRACT_VALIDATE_ERROR", "CONTRACT_EXE_ERROR", "BANDWITH_ERROR", "TAPOS_ERROR", "TOO_BIG_TRANSACTION_ERROR", "TRANSACTION_EXPIRATION_ERROR")
+    private fun declined(message: String, refused: Boolean): Nothing = throw if (refused) SubmissionRefused(message) else IllegalStateException(message)
+    /** The first minutes say nothing: a new transaction may not have reached every node. */
+    private fun old(record: TransferRecord) = System.currentTimeMillis() - record.createdAt >= 15 * 60_000
+    /** Records from before 0.11.1 do not know the end of their validity, which is an hour at most. */
+    private fun over(record: TransferRecord, chainTime: Long, margin: Long) = chainTime > (record.validUntil ?: (record.createdAt + UNLOCK_AFTER)) + margin
+    /** Without a result, though it could still get one. What the user unlocked, which has no number, stays unlocked. */
+    private fun missing(record: TransferRecord) = if (record.status == TransferStatus.RELEASED && record.nonce == null || !old(record)) record.status else TransferStatus.UNKNOWN
+    /** [sender] is the address of the account, unless it was removed. */
+    suspend fun status(record: TransferRecord, sender: String?, p: Preferences): TransferStatus = when (record.chain) {
+        Chain.BTC -> bitcoinStatus(record)
+        Chain.ETH -> ethereumStatus(record, sender, p)
+        Chain.TRON -> tronStatus(record, p)
+        Chain.ADA -> cardanoStatus(record, p)
+    }
+    /** Asks the transaction itself: its "/status" page answers "not confirmed" for one that does not exist. One service alone often misses a waiting one. */
+    private suspend fun bitcoinStatus(record: TransferRecord): TransferStatus {
+        for (base in listOf("https://mempool.space/api", "https://blockstream.info/api")) try {
+            val row = JSONObject(http.get("$base/tx/${record.txid}")); check(row.getString("txid").equals(record.txid, true))
+            return if (row.getJSONObject("status").getBoolean("confirmed")) TransferStatus.CONFIRMED else TransferStatus.PENDING
+        } catch (e: ApiException) { if (e.status != 404) throw e }
+        return missing(record)
+    }
+    private suspend fun ethereumStatus(record: TransferRecord, sender: String?, p: Preferences): TransferStatus {
+        val id = JSONArray().put(record.txid); val receipt = rpc(p, "eth_getTransactionReceipt", id)
+        if (receipt != JSONObject.NULL) return (receipt as JSONObject).let { check(it.getString("transactionHash").equals(record.txid, true)); if (integerHex(it.getString("status")) == BigInteger.ONE) TransferStatus.CONFIRMED else TransferStatus.FAILED }
+        if (!old(record)) return record.status
+        val seen = rpc(p, "eth_getTransactionByHash", id)
+        if (seen != JSONObject.NULL) return (seen as JSONObject).let { check(it.getString("hash").equals(record.txid, true)); if (it.isNull("blockHash")) TransferStatus.PENDING else withoutReceipt(record, it, p) }
+        if (record.nonce == null) return missing(record); if (sender == null) return record.status
+        // While its number is free, the next transaction takes it, and only one of the two can go through. Once it is used, this one may have done that unseen.
+        val next = integerHex(rpc(p, "eth_getTransactionCount", JSONArray().put(sender).put("pending")).toString())
+        return if (next == BigInteger.valueOf(record.nonce)) TransferStatus.RELEASED else TransferStatus.UNKNOWN
+    }
+    /**
+     * The default service drops receipts after a few days, but keeps blocks and logs. A token transfer that went
+     * through is always in the log of its block. Plain ETH leaves no log, but with the budget that [ethereum] gives to a transfer
+     * between ordinary addresses it cannot fail. Anything else is on the chain without a known result, which only the user can look up.
+     */
+    private suspend fun withoutReceipt(record: TransferRecord, seen: JSONObject, p: Preferences): TransferStatus {
+        if (record.symbol == Chain.ETH.symbol) return if (integerHex(seen.getString("gas")) == BigInteger.valueOf(25_200)) TransferStatus.CONFIRMED else missing(record)
+        val logs = rpc(p, "eth_getLogs", JSONArray().put(JSONObject().put("blockHash", seen.getString("blockHash")).put("address", ETH_USDT))) as JSONArray
+        return when { (0 until logs.length()).any { logs.getJSONObject(it).getString("transactionHash").equals(record.txid, true) } -> TransferStatus.CONFIRMED; logs.length() > 0 -> TransferStatus.FAILED; else -> missing(record) }
+    }
+    private suspend fun tronStatus(record: TransferRecord, p: Preferences): TransferStatus {
+        val query = JSONObject().put("value", record.txid)
+        suspend fun result(api: String) = tron(p, "gettransactioninfobyid", query, api).takeIf { it.has("blockNumber") }?.let {
+            check(it.getString("id").equals(record.txid, true))
+            if (it.optString("result") == "FAILED" || it.optJSONObject("receipt")?.optString("result", "SUCCESS")?.let { r -> r != "SUCCESS" } == true) TransferStatus.FAILED else TransferStatus.CONFIRMED
         }
-        Chain.ETH -> {
-            val result = rpc(p, "eth_getTransactionReceipt", JSONArray().put(record.txid))
-            if (result == JSONObject.NULL) record.status else (result as JSONObject).let { check(it.getString("transactionHash").equals(record.txid, true)); if (integerHex(it.getString("status")) == BigInteger.ONE) TransferStatus.CONFIRMED else TransferStatus.FAILED }
-        }
-        Chain.TRON -> {
-            val result = tron(p, "gettransactioninfobyid", JSONObject().put("value", record.txid))
-            if (!result.has("blockNumber")) record.status else { check(result.getString("id").equals(record.txid, true)); if (result.optString("result") == "FAILED" || result.optJSONObject("receipt")?.optString("result", "SUCCESS")?.let { it != "SUCCESS" } == true) TransferStatus.FAILED else TransferStatus.CONFIRMED }
-        }
-        Chain.ADA -> if (p.blockfrostKey.isNotBlank()) {
-            try { val result = JSONObject(http.get("$bf/txs/${record.txid}", bfHeaders(p))); check(result.getString("hash") == record.txid); TransferStatus.CONFIRMED }
-            catch (e: ApiException) { if (e.status == 404) record.status else throw e }
+        // Balances come from settled blocks, about a minute behind. Confirming earlier would read the old balance again.
+        result("walletsolidity")?.let { return it }
+        if (!old(record)) return record.status
+        val settled = tron(p, "getnowblock", JSONObject(), "walletsolidity").getJSONObject("block_header").getJSONObject("raw_data").getLong("timestamp")
+        if (!over(record, settled, 5 * 60_000)) return record.status
+        // Look again: the app may have slept since the first answer.
+        return result("walletsolidity") ?: if (result("wallet") == null) TransferStatus.EXPIRED else record.status
+    }
+    private suspend fun cardanoStatus(record: TransferRecord, p: Preferences): TransferStatus {
+        suspend fun found() = if (p.blockfrostKey.isNotBlank()) {
+            try { check(JSONObject(http.get("$bf/txs/${record.txid}", bfHeaders(p))).getString("hash") == record.txid); true }
+            catch (e: ApiException) { if (e.status == 404) false else throw e }
         } else {
             val result = JSONArray(http.post("$koios/tx_status", JSONObject().put("_tx_hashes", JSONArray().put(record.txid)).toString()))
-            if (result.length() == 0) record.status else { val row = result.getJSONObject(0); check(row.getString("tx_hash") == record.txid); if (row.optInt("num_confirmations") > 0) TransferStatus.CONFIRMED else record.status }
+            result.length() > 0 && result.getJSONObject(0).let { check(it.getString("tx_hash") == record.txid); it.optInt("num_confirmations") > 0 }
         }
+        if (found()) return TransferStatus.CONFIRMED
+        if (!old(record)) return record.status
+        val tip = if (p.blockfrostKey.isNotBlank()) JSONObject(http.get("$bf/blocks/latest", bfHeaders(p))).getLong("time") else JSONArray(http.get("$koios/tip")).getJSONObject(0).getLong("block_time")
+        if (!over(record, tip * 1000, 30 * 60_000)) return record.status
+        return if (found()) TransferStatus.CONFIRMED else TransferStatus.EXPIRED
     }
 }

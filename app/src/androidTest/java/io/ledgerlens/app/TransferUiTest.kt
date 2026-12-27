@@ -59,6 +59,17 @@ class TransferUiTest {
         compose.setContent { LensTheme("light") { SendScreen(TransferUi(asset.id, draft = draft, working = true, stage = "ledgerApproval"), asset, account, Strings("zh-CN"), "BLE", {}, {}, { _, _, _ -> }, {}, {}, {}) } }
         compose.onNodeWithText("确认并交由 Ledger 签署").performScrollTo().assertIsNotEnabled()
     }
+    @Test fun aRefusedOrUncertainTransactionIsNeverCalledSent() {
+        val account = fixture(); val asset = nativePlaceholder(account); var form by mutableStateOf(TransferUi(asset.id, stage = "submitted"))
+        compose.setContent { LensTheme("light") { SendScreen(form, asset, account, Strings("zh-TW"), null, {}, {}, { _, _, _ -> }, {}, {}, {}) } }
+        val titles = mapOf(Submission.ACCEPTED to "已送出，等待確認", Submission.UNCERTAIN to "不確定有沒有送出", Submission.REFUSED to "網路沒有接受這筆交易")
+        for (submission in Submission.entries) {
+            compose.runOnIdle { form = form.copy(submission = submission) }
+            for ((which, title) in titles) if (which == submission) compose.onNodeWithText(title).assertIsDisplayed() else compose.onNodeWithText(title).assertDoesNotExist()
+            compose.onNodeWithText("不要重複傳送", substring = true).assertIsDisplayed(); compose.onNodeWithText("查看進度").assertIsDisplayed()
+            capture("v0111-${submission.name.lowercase()}.png")
+        }
+    }
     @Test fun englishEntryHasPasteQrAndMaximumButNoAutomaticSigning() {
         val account = fixture(); val asset = nativePlaceholder(account)
         compose.setContent { LensTheme("light") { SendScreen(TransferUi(asset.id, recipient = "typed"), asset, account, Strings("en"), null, {}, {}, { _, _, _ -> }, {}, {}, {}) } }

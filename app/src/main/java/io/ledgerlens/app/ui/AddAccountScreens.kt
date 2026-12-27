@@ -26,7 +26,7 @@ data class FeatureActions(
     val openWizard: () -> Unit = {}, val closeWizard: () -> Unit = {}, val toggleChain: (Chain) -> Unit = {}, val startWizard: (Int) -> Unit = {},
     val readChain: () -> Unit = {}, val skipChain: () -> Unit = {}, val watch: (Chain, String, String, () -> Unit) -> Unit = { _, _, _, _ -> },
     val rename: (String, String) -> Unit = { _, _ -> }, val checkSources: () -> Unit = {},
-    val receipts: (Boolean) -> Unit = {}
+    val receipts: (Boolean) -> Unit = {}, val unlock: (String) -> Unit = {}
 )
 
 private val big = Modifier.fillMaxWidth().heightIn(min = 52.dp)

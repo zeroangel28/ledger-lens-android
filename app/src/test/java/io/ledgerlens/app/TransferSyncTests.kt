@@ -48,8 +48,8 @@ class TransferSyncTests {
     @Test fun automaticRoundsKeepTheirIntervalAndLimit() = runBlocking {
         val r = Rig(listOf(sent("t"), sent("a", chain = Chain.ADA), sent("done", TransferStatus.CONFIRMED), sent("bad", TransferStatus.FAILED))); r.status = { it.status }
         suspend fun after(ms: Long): List<String> { r.now += ms; r.asked.clear(); r.sync.check(false); return r.asked.toList() }
-        assertEquals(listOf("t", "a"), after(0)); assertEquals(emptyList<String>(), after(29_999)); assertEquals(listOf("t"), after(1)); assertEquals(listOf("t", "a"), after(30_000))
-        r.asked.clear(); r.sync.check(true); assertEquals(listOf("t", "a"), r.asked)
+        assertEquals(listOf("t", "a"), after(0)); assertEquals(emptyList<String>(), after(29_999)); assertEquals(listOf("t"), after(1)); assertEquals("the longest wait first", listOf("a", "t"), after(30_000))
+        r.asked.clear(); r.sync.check(true); assertEquals(setOf("t", "a"), r.asked.toSet())
         val many = Rig((1..25).map { sent("$it") }); many.status = { it.status }; many.sync.check(false); assertEquals(20, many.asked.size); many.asked.clear(); many.sync.check(true); assertEquals(20, many.asked.size)
         // Two automatic rounds never overlap.
         val slow = Rig(listOf(sent("1"))); val gate = Gate(); slow.status = { gate.pass(); it.status }; val first = launch { slow.sync.check(false) }; until("round") { gate.reached }; slow.now += 60_000; slow.sync.check(false); assertEquals(1, slow.asked.size); gate.open(); first.join()

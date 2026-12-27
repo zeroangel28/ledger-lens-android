@@ -5,12 +5,13 @@ import io.ledgerlens.app.ledger.SigningEngine
 import io.ledgerlens.app.ledger.LedgerTransport
 import io.ledgerlens.app.ledger.LedgerPermit
 import io.ledgerlens.app.crypto.unhex
-import io.ledgerlens.app.model.Chain
+import io.ledgerlens.app.model.*
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
+import java.math.BigDecimal
 
 class SigningEngineTest {
     @Test fun authorizedAndroidBridgeVerifiesEthAndUsdtSignaturesAndRevokesPermit() = runBlocking {
@@ -52,6 +53,10 @@ class SigningEngineTest {
                 assertEquals(request.getJSONObject("account").getString("chain"), prepared.getString("chain"))
                 assertEquals(request.getString("amount"), prepared.getString("amount"))
                 assertTrue(prepared.getString("unsigned").isNotBlank())
+                // Unlocking an account relies on these. Without them it would wait longer or need the user.
+                val chain = Chain.valueOf(prepared.getString("chain")); val draft = TransferDraft("x", "a", chain, chain.symbol, "r", BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ZERO, prepared.toString(), 0)
+                assertEquals("$chain", if (chain == Chain.ETH) request.getJSONObject("data").getString("nonce").toLong() else null, draft.nonce)
+                assertEquals("$chain", when (chain) { Chain.TRON -> request.getJSONObject("data").getLong("timestamp") + 600_000; Chain.ADA -> (request.getJSONObject("data").getLong("slot") + 1800 + 1_591_566_291) * 1000; else -> null }, draft.validUntil)
             }
             repeat(2) {
                 val request = fixtures.getJSONObject(5).put("maximum", true)

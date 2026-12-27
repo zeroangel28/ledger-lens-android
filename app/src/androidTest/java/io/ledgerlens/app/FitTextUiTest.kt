@@ -101,6 +101,17 @@ class FitTextUiTest {
             for (chain in Chain.entries) { press("${chain.title} 1"); compose.onNodeWithText("移除帳戶").assertExists(); assertNumbersWhole("$at account $chain"); back() }
         }
     }
+    @Test fun theDayChangeIsTheLastLineOfEveryAsset() {
+        var phone by mutableStateOf(phones.first()); compose.setContent { Phone(phone.first, phone.second) { LensApp(rich("USDT"), emptyList(), null, {}, {}, {}, {}, {}, {}, {}, {}, {}) } }
+        for (p in phones) {
+            compose.runOnIdle { phone = p }; compose.waitForIdle()
+            for ((chain, change) in listOf("Bitcoin ·" to "+10.61%", "Ethereum ·" to "−7.44%", "TRON ·" to "+4.11%", "Cardano ·" to "+9.57%")) {
+                compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(chain, substring = true))
+                val price = compose.onNodeWithText(chain, substring = true, useUnmergedTree = true).fetchSemanticsNode(); val move = compose.onNodeWithText(change, useUnmergedTree = true).fetchSemanticsNode()
+                assertTrue("$p $chain", move.positionInRoot.y >= price.positionInRoot.y + price.size.height - 1); assertEquals("$p $chain", price.positionInRoot.x, move.positionInRoot.x, 1f)
+            }
+        }
+    }
     @Test fun historyNumbersStayWhole() {
         val today = LocalDate.parse("2026-10-09").toEpochDay(); var phone by mutableStateOf(phones.first())
         val history = PortfolioHistory((today - 20..today).map { HistoryPoint(it, BigDecimal("30876543210.12") + BigDecimal(today - it).movePointRight(9), 0) })

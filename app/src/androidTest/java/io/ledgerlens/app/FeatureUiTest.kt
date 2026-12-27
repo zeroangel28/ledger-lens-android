@@ -95,6 +95,28 @@ class FeatureUiTest {
         compose.onNodeWithText("活動").performClick(); compose.onNodeWithText("−200").performClick()
         compose.onNodeWithText("不用重送。", substring = true).assertIsDisplayed(); compose.onNodeWithText(txid).performScrollTo().assertIsDisplayed()
     }
+    private fun capture(name: String) {
+        compose.waitForIdle(); val instrumentation = InstrumentationRegistry.getInstrumentation(); val bitmap = requireNotNull(instrumentation.uiAutomation.takeScreenshot())
+        java.io.File(instrumentation.targetContext.cacheDir, name).outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }; bitmap.recycle()
+    }
+    @Test fun aLostBitcoinTransactionIsUnlockedOnlyAfterTheWarning() {
+        val b = Account("b", "Bitcoin", Chain.BTC, Chain.BTC.path(0), "public", "bc1demo", 1); val id = "cd".repeat(32); val hour = 3_600_000L; val unlocked = mutableListOf<String>()
+        fun state(status: TransferStatus, age: Long, chain: Chain = Chain.BTC, nonce: Long? = null) = PortfolioState(listOf(b), preferences = Preferences(language = "zh-TW"), snapshots = mapOf("b" to AccountSnapshot(listOf(nativePlaceholder(b)))),
+            transfers = listOf(TransferRecord(id, "b", chain, chain.symbol, "bc1friend", "0.25", status, System.currentTimeMillis() - age, nonce = nonce)))
+        var shown by mutableStateOf(state(TransferStatus.UNKNOWN, 2 * hour))
+        compose.setContent { LensTheme("light") { LensApp(shown, emptyList(), null, {}, {}, {}, {}, {}, {}, {}, {}, {}, features = FeatureActions(unlock = { unlocked += it })) } }
+        compose.onNodeWithText("活動").performClick(); compose.onNodeWithText("−0.25").performClick()
+        compose.onNodeWithText("滿 24 小時", substring = true).assertIsDisplayed(); compose.onNodeWithText("解除鎖定").assertDoesNotExist()
+        compose.runOnIdle { shown = state(TransferStatus.PENDING, 48 * hour) }; compose.onNodeWithText("解除鎖定").assertDoesNotExist()
+        compose.runOnIdle { shown = state(TransferStatus.UNKNOWN, 48 * hour) }; capture("v0111-unlock1.png")
+        compose.onNodeWithText("解除鎖定").performClick(); compose.onNodeWithText("可能付兩次", substring = true).assertIsDisplayed(); capture("v0111-unlock2.png")
+        compose.onNodeWithText("取消").performClick(); compose.runOnIdle { assertTrue(unlocked.isEmpty()) }
+        compose.onNodeWithText("解除鎖定").performClick(); compose.onNodeWithText("我了解，解除鎖定").performClick(); compose.runOnIdle { assertEquals(listOf(id), unlocked) }
+        compose.runOnIdle { shown = shown.copy(transferWork = true) }; compose.onNodeWithText("正在查詢⋯").assertIsNotEnabled()
+        compose.runOnIdle { shown = state(TransferStatus.RELEASED, 48 * hour) }; compose.onNodeWithText("仍有可能成功", substring = true).assertIsDisplayed(); compose.onNodeWithText("解除鎖定").assertDoesNotExist(); capture("v0111-unlock3.png")
+        compose.runOnIdle { shown = state(TransferStatus.RELEASED, hour, Chain.ETH, 5) }; compose.onNodeWithText("最多只會成功一筆", substring = true).assertIsDisplayed()
+        compose.runOnIdle { shown = state(TransferStatus.EXPIRED, hour, Chain.TRON) }; compose.onNodeWithText("之後也不會再成功", substring = true).assertIsDisplayed(); capture("v0111-unlock4.png")
+    }
     private fun received(): PortfolioState {
         val at = System.currentTimeMillis(); fun row(symbol: String, amount: String, contract: String?, tx: String) = Receipt(tx.repeat(64), "t", Chain.TRON, symbol, amount, at, "TPayer", contract)
         return funded().copy(receipts = mapOf("t" to ReceiptLog(listOf(row("USDT", "12.5", TRON_USDT, "1"), row("USDT", "999", "TFake", "2")), at, at), "e" to ReceiptLog(error = RECEIPT_KEY_NEEDED, attemptedAt = at)))

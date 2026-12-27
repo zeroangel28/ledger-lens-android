@@ -8,6 +8,8 @@ class Strings(private val language: String) {
     internal fun offline(error: String) = lostConnection.any { error.contains(it, ignoreCase = true) }
     private fun advice(error: String): String? = when {
         error.contains("Account balance update in progress") -> "accountBusy"
+        error.contains("Earlier transaction may still go through") -> "earlierFound"
+        error.contains("Transaction found on the network after all") -> "unlockFound"
         error.contains("Price alert notifications blocked") -> "alertBlocked"
         error.contains("Price alert storage unavailable") -> "alertStorageError"
         error.contains("Background test requires leaving the app") -> "backgroundTestLeaveApp"
@@ -172,6 +174,20 @@ class Strings(private val language: String) {
             "txPENDING" to listOf("等待首次鏈上確認", "等待首次链上确认", "Awaiting first on-chain confirmation"),
             "txUNKNOWN" to listOf("廣播結果未確定 · 請勿重複送出", "广播结果未确定 · 请勿重复发送", "Submission uncertain · do not resend"),
             "txCONFIRMED" to listOf("首次鏈上確認成功", "首次链上确认成功", "First on-chain confirmation successful"),
+            "txEXPIRED" to listOf("沒有送出，已經失效", "没有发送，已经失效", "Not sent and no longer valid"),
+            "txRELEASED" to listOf("查不到結果，帳戶已解鎖", "查不到结果，账户已解锁", "No result found, account unlocked"),
+            "expiredBody" to listOf("這筆交易沒有成功，之後也不會再成功。需要的話可以重新傳送。", "这笔交易没有成功，之后也不会再成功。需要的话可以重新发送。", "This transaction did not go through and never will. You can send again if you need to."),
+            "releasedBody" to listOf("可以重新傳送。送出前 App 會再查一次，新舊兩筆最多只會成功一筆。", "可以重新发送。发送前应用会再查一次，新旧两笔最多只会成功一笔。", "You can send again. The app checks once more first, and only one of the two transactions can go through."),
+            "releasedRisk" to listOf("你已經解除鎖定。這筆交易仍有可能成功。重新傳送前，App 會再查一次。", "你已经解除锁定。这笔交易仍有可能成功。重新发送前，应用会再查一次。", "You unlocked the account. This transaction may still go through. The app checks once more before you send again."),
+            "unlockAccount" to listOf("解除鎖定", "解除锁定", "Unlock account"),
+            "unlockChecking" to listOf("正在查詢⋯", "正在查询⋯", "Checking…"),
+            "unlockLater" to listOf("滿 24 小時還是查不到，就可以在這裡解除鎖定。", "满 24 小时还是查不到，就可以在这里解除锁定。", "If it still cannot be found after 24 hours, you can unlock the account here."),
+            "unlockReady" to listOf("超過 24 小時還是查不到這筆交易的結果，所以這個帳戶目前不能傳送。", "超过 24 小时还是查不到这笔交易的结果，所以这个账户目前不能发送。", "The result of this transaction could not be found for more than 24 hours, so this account cannot send for now."),
+            "unlockTitle" to listOf("解除鎖定？", "解除锁定？", "Unlock this account?"),
+            "unlockBody" to listOf("App 查不到結果，不能保證這筆交易沒有成功，或之後不會成功。如果你重新傳送，就可能付兩次。請先按「瀏覽器查看」核對，並向收款人確認沒有收到。", "应用查不到结果，不能保证这笔交易没有成功，或之后不会成功。如果你重新发送，就可能付两次。请先按「浏览器查看」核对，并向收款人确认没有收到。", "The app found no result, so it cannot promise that this transaction did not go through or never will. If you send again, you may pay twice. First look it up in the block explorer and ask the recipient whether it arrived."),
+            "unlockConfirm" to listOf("我了解，解除鎖定", "我了解，解除锁定", "I understand, unlock"),
+            "unlockFound" to listOf("查到這筆交易的狀態了，不用解除鎖定，也不要重新傳送。", "查到这笔交易的状态了，不用解除锁定，也不要重新发送。", "The network does know this transaction. There is no need to unlock, and do not send again."),
+            "earlierFound" to listOf("先前查不到的那筆交易，狀態有變化。為了避免付兩次，這次先不傳送。請到「活動」查看。", "先前查不到的那笔交易，状态有变化。为了避免付两次，这次先不发送。请到「活动」查看。", "Something changed about the earlier transaction that could not be found. To avoid paying twice, nothing was sent. See Activity."),
             "txFAILED" to listOf("鏈上執行失敗", "链上执行失败", "On-chain execution failed"),
             "total" to listOf("資產總值", "资产总值", "TOTAL PORTFOLIO"),
             "knownSubtotal" to listOf("已取得資料的估值", "已取得数据的估值", "VALUE OF AVAILABLE DATA"),
@@ -416,6 +432,8 @@ class Strings(private val language: String) {
             "shortPENDING" to listOf("等待確認", "等待确认", "Pending"),
             "shortUNKNOWN" to listOf("結果未確定，請勿重送", "结果未确定，请勿重发", "Uncertain, do not resend"),
             "shortCONFIRMED" to listOf("已確認", "已确认", "Confirmed"),
+            "shortEXPIRED" to listOf("沒有送出", "没有发送", "Not sent"),
+            "shortRELEASED" to listOf("查不到結果，已解鎖", "查不到结果，已解锁", "No result, unlocked"),
             "shortFAILED" to listOf("失敗", "失败", "Failed"),
             "accountPartial" to listOf("沒有完整更新", "没有完整更新", "Not fully updated"),
             "setSecurity" to listOf("安全", "安全", "Security"),
@@ -437,6 +455,10 @@ class Strings(private val language: String) {
             "signAfter" to listOf("核准後會自動送出到 %s，無法撤回。", "批准后会自动发送到 %s，无法撤回。", "After approval it is sent to %s automatically and cannot be undone."),
             "sentTitle" to listOf("已送出，等待確認", "已发送，等待确认", "Sent, awaiting confirmation"),
             "sentBody" to listOf("還沒完成。請不要重複傳送，可以在「活動」查看進度。", "还没完成。请不要重复发送，可以在「活动」查看进度。", "Not final yet. Do not send again; follow it in Activity."),
+            "unsureTitle" to listOf("不確定有沒有送出", "不确定有没有发送", "Not sure it was sent"),
+            "unsureBody" to listOf("送出時沒有收到明確的回覆，這筆交易可能已經送出。請不要重複傳送，先在「活動」查看狀態。", "发送时没有收到明确的回复，这笔交易可能已经发送。请不要重复发送，先在「活动」查看状态。", "There was no clear reply, so this transaction may have been sent. Do not send again; check its status in Activity first."),
+            "refusedTitle" to listOf("網路沒有接受這筆交易", "网络没有接受这笔交易", "The network did not accept this transaction"),
+            "refusedBody" to listOf("查詢服務拒絕了這筆交易，先不要告訴對方已經付款。原因和目前狀態可以在「活動」查看，確認之前請不要重複傳送。", "查询服务拒绝了这笔交易，先不要告诉对方已经付款。原因和当前状态可以在「活动」查看，确认之前请不要重复发送。", "The service rejected this transaction, so do not tell the recipient it is paid. See the reason and status in Activity, and do not send again until it is clear."),
             "viewProgress" to listOf("查看進度", "查看进度", "View progress"),
             "newRecipient" to listOf("還沒有成功傳到這個地址的紀錄，請逐字核對。", "还没有成功发送到这个地址的记录，请逐字核对。", "No earlier confirmed transfer to this address. Check every character."),
             "openAppFirst" to listOf("先在 Ledger 上打開 %s App", "先在 Ledger 上打开 %s App", "Open the %s app on Ledger first"),

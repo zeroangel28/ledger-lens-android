@@ -72,11 +72,12 @@ class TransferAndCacheTests {
         assertEquals(1, attempts)
     }
     @Test fun confirmedReceiptMustMatchStoredTransactionIdAndTransferStateSurvivesRestart() = runBlocking {
-        val record = TransferRecord("0x" + "11".repeat(32), "account", Chain.ETH, "ETH", "recipient", "0.01", TransferStatus.UNKNOWN, balanceUpdateAttempted = true)
+        val record = TransferRecord("0x" + "11".repeat(32), "account", Chain.ETH, "ETH", "recipient", "0.01", TransferStatus.UNKNOWN, balanceUpdateAttempted = true, nonce = 0, validUntil = 1_798_394_385_000)
         val restored = EncryptedStore.decode(EncryptedStore.encode(PortfolioState(transfers = listOf(record))))
         assertEquals(record, restored.transfers.single())
+        for (status in TransferStatus.entries) record.copy(status = status, nonce = null, validUntil = null).let { assertEquals(it, EncryptedStore.decode(EncryptedStore.encode(PortfolioState(transfers = listOf(it)))).transfers.single()) }
         val bad = TransactionData(object : Http() { override suspend fun post(url: String, body: String, headers: Map<String, String>) = """{"result":{"status":"0x1","transactionHash":"0xwrong"}}""" })
-        try { bad.status(record, Preferences()); fail("Mismatched receipt") } catch (_: IllegalStateException) { }
+        try { bad.status(record, null, Preferences()); fail("Mismatched receipt") } catch (_: IllegalStateException) { }
     }
     @Test fun onlyCanonicalTransferAssetsAndDecimalsAreEnabled() {
         assertTrue(canTransfer(asset(Chain.ETH)))

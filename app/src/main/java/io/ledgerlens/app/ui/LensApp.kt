@@ -185,7 +185,7 @@ private const val SETTINGS = 2
     shown.accounts.find { it.id == accountId }?.let { a ->
         AccountScreen(a, shown, s, previewing, { accountId = null }, { receiving = a.id; receivingAsset = null }, { features.rename(a.id, it) }) { onRemove(a.id); accountId = null }
     }
-    shown.transfers.find { it.txid == txid }?.let { TransferDetail(it, s, state.preferences.privacy, previewing) { txid = null } }
+    shown.transfers.find { it.txid == txid }?.let { TransferDetail(it, s, state.preferences.privacy, previewing, state.transferWork, features.unlock) { txid = null } }
     shown.receipts.values.firstNotNullOfOrNull { log -> log.rows.find { it.id == receiptId } }?.let { ReceiptDetail(it, shown, s, previewing) { receiptId = null } }
     picking?.let { mode -> PickAsset(mode, state, s, { picking = null }) { asset -> picking = null; if (mode == "send") onSend(asset.id) else openReceive(asset) } }
     if (connect) ModalBottomSheet(onDismissRequest = { if (!state.busy) connect = false }) { ConnectionPanel(state, devices, connection, s, onUsb, onScan, onBle, onDisconnect) }
@@ -225,9 +225,9 @@ private fun inCurrency(value: BigDecimal, state: PortfolioState): String {
 }
 /** An unverified token must not borrow a familiar badge: "USDT-GIFT" would otherwise be shortened to "USDT". */
 @Composable private fun UnknownCoin() = Box(Modifier.size(40.dp).background(MaterialTheme.colorScheme.surfaceVariant, CircleShape), contentAlignment = Alignment.Center) { Text("?", color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Bold) }
-/** Without [onClick] the row only shows something. */
+/** Without [onClick] the row only shows something. [note] gets a line of its own at the bottom. */
 @Composable internal fun ListRow(title: String, subtitle: String, onClick: (() -> Unit)?, lead: (@Composable () -> Unit)? = null, end: String? = null, endSub: String? = null, alert: Boolean = false, note: AnnotatedString? = null) {
-    val below = if (note == null) AnnotatedString(subtitle) else AnnotatedString("$subtitle · ") + note
+    val below = AnnotatedString(subtitle)
     val amounts: @Composable (Modifier) -> Unit = { modifier -> Column(modifier, horizontalAlignment = Alignment.End) {
         FitText(end.orEmpty(), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.End)
         endSub?.let { FitText(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End) }
@@ -241,6 +241,7 @@ private fun inCurrency(value: BigDecimal, state: PortfolioState): String {
                     Column(Modifier.weight(1f)) {
                         Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         if (below.isNotEmpty()) FitText(below, style = MaterialTheme.typography.bodySmall, color = if (alert) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                        note?.let { FitText(it, style = MaterialTheme.typography.bodySmall) }
                     }
                     if (end != null) { if (!apart) amounts(Modifier.widthIn(max = amountColumn)) }
                     else if (onClick != null) Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -496,12 +497,21 @@ private val amountColumn = 180.dp
         }
     }
 }
-@Composable private fun TransferDetail(r: TransferRecord, s: Strings, privacy: Boolean, preview: Boolean = false, onClose: () -> Unit) {
-    val clipboard = LocalClipboardManager.current; val uri = LocalUriHandler.current; var copied by remember { mutableStateOf(false) }
+@Composable private fun TransferDetail(r: TransferRecord, s: Strings, privacy: Boolean, preview: Boolean, working: Boolean, onUnlock: (String) -> Unit, onClose: () -> Unit) {
+    val clipboard = LocalClipboardManager.current; val uri = LocalUriHandler.current; var copied by remember { mutableStateOf(false) }; var unlocking by remember { mutableStateOf(false) }
+    val ready = r.canUnlock(System.currentTimeMillis())
+    if (unlocking) AlertDialog(onDismissRequest = { unlocking = false }, title = { Text(s["unlockTitle"]) }, text = { Text(s["unlockBody"]) },
+        confirmButton = { TextButton(onClick = { unlocking = false; onUnlock(r.txid) }) { Text(s["unlockConfirm"]) } }, dismissButton = { TextButton(onClick = { unlocking = false }) { Text(s["cancel"]) } })
     TransferWindow(s["send"] + " " + r.symbol, s, false, onClose) {
-        Column { FitText(if (privacy) "••••" else "−${groupDigits(r.amount)} ${r.symbol}", style = MaterialTheme.typography.headlineSmall); Text(s["tx" + r.status.name], color = when (r.status) { TransferStatus.FAILED -> MaterialTheme.colorScheme.error; TransferStatus.CONFIRMED -> LocalLensColors.current.success; else -> LocalLensColors.current.warning }) }
+        Column { FitText(if (privacy) "••••" else "−${groupDigits(r.amount)} ${r.symbol}", style = MaterialTheme.typography.headlineSmall); Text(s["tx" + r.status.name], color = when (r.status) { TransferStatus.FAILED -> MaterialTheme.colorScheme.error; TransferStatus.CONFIRMED -> LocalLensColors.current.success; TransferStatus.EXPIRED, TransferStatus.RELEASED -> MaterialTheme.colorScheme.onSurfaceVariant; else -> LocalLensColors.current.warning }) }
         if (preview) Notice(s["demoNotice"], Icons.Outlined.Info)
-        if (r.status in unresolved) Notice(s["doNotResend"], Icons.Outlined.HourglassTop)
+        when {
+            ready -> Notice(s["unlockReady"], Icons.Outlined.HourglassTop)
+            r.status in unresolved -> Notice(s.sentences(s["doNotResend"], s["unlockLater"].takeIf { r.needsUser }), Icons.Outlined.HourglassTop)
+            r.status == TransferStatus.EXPIRED -> Notice(s["expiredBody"], Icons.Outlined.Info)
+            r.status == TransferStatus.RELEASED -> Notice(s[if (r.nonce == null) "releasedRisk" else "releasedBody"], Icons.Outlined.Info)
+        }
+        if (ready && !preview) OutlinedButton(onClick = { unlocking = true }, enabled = !working, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(s[if (working) "unlockChecking" else "unlockAccount"]) }
         r.error?.let { Text(s.explain(it), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
         Column { DetailLine(s["sentAt"], timestamp(r.createdAt)); DetailLine(s["network"], r.chain.title) }
         Text(s["recipient"], style = MaterialTheme.typography.labelLarge); Text(r.recipient, fontFamily = FontFamily.Monospace)

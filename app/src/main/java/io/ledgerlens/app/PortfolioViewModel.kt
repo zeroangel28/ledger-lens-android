@@ -88,7 +88,8 @@ class PortfolioViewModel(app: Application): AndroidViewModel(app) {
         val tokens = current.assets.filter { it.chain == account.chain && it.contract != null }.associate { it.contract!! to TokenMeta(it.symbol, it.name, it.decimals) }
         withContext(Dispatchers.Default) { receiptData.fetch(account, current.preferences, old, tokens) }
     }, save = { persist() }, report = ::reportMessage)
-    private val transferSync = TransferSync(mutableState, status = { transactions.status(it, mutableState.value.preferences) }, save = { persist() }, report = ::reportMessage)
+    private val transferSync = TransferSync(mutableState, status = { record -> transactions.status(record, mutableState.value.accounts.find { it.id == record.accountId }?.address, mutableState.value.preferences) }, save = { persist() }, report = ::reportMessage)
+    private val balanceAfterTransfer = BalanceAfterTransfer(mutableState, save = { persist() }) { account, done -> balanceSync.start(listOf(account)) { done(); refreshQuotes() } }
     private var openedBefore = false
     private val mutableTransfer = MutableStateFlow(TransferUi())
     val transfer = mutableTransfer.asStateFlow()
@@ -323,7 +324,7 @@ class PortfolioViewModel(app: Application): AndroidViewModel(app) {
     fun toggleHidden(id: String) { mutableState.update { s -> s.copy(snapshots = s.snapshots.mapValues { (_, snapshot) -> snapshot.copy(assets = snapshot.assets.map { if (it.id == id) it.copy(hidden = !it.hidden) else it }) }) }; saveAsync() }
     fun removeAccount(id: String) {
         if (mutableState.value.busy) return
-        if (mutableState.value.transfers.any { it.accountId == id && it.status in setOf(TransferStatus.SUBMITTING, TransferStatus.PENDING, TransferStatus.UNKNOWN) }) { reportMessage(io.ledgerlens.app.ui.Strings(mutableState.value.preferences.language)["pendingAccount"]); return }
+        if (mutableState.value.transfers.any { it.accountId == id && it.status in unresolved }) { reportMessage(io.ledgerlens.app.ui.Strings(mutableState.value.preferences.language)["pendingAccount"]); return }
         balanceSync.cancel(setOf(id))
         mutableState.update { it.copy(accounts = it.accounts.filterNot { a -> a.id == id }, snapshots = it.snapshots - id, receipts = it.receipts - id) }; saveAsync()
     }
@@ -332,7 +333,8 @@ class PortfolioViewModel(app: Application): AndroidViewModel(app) {
     fun openTransfer(assetId: String) {
         if (mutableTransfer.value.working || mutableState.value.sendLocked) return
         val asset = mutableState.value.assets.find { it.id == assetId } ?: return
-        if (canTransfer(asset) && mutableState.value.accounts.any { it.id == asset.accountId && !it.watchOnly }) mutableTransfer.value = TransferUi(assetId = assetId)
+        if (canTransfer(asset) && mutableState.value.accounts.any { it.id == asset.accountId && !it.watchOnly }) mutableTransfer.value = TransferUi(assetId = assetId,
+            given = mutableState.value.transfers.filter { it.accountId == asset.accountId && (it.status == TransferStatus.RELEASED || it.status == TransferStatus.EXPIRED) }.map { it.txid }.toSet())
     }
     fun editTransfer(recipient: String, amount: String, maximum: Boolean) {
         if (!mutableTransfer.value.working) mutableTransfer.update { it.copy(recipient = recipient.take(300), amount = amount.take(90), maximum = maximum, draft = null, error = null, stage = null) }
@@ -357,7 +359,7 @@ class PortfolioViewModel(app: Application): AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 check(canTransfer(asset)) { "Unsupported asset" }
-                check(mutableState.value.transfers.none { it.accountId == account.id && it.status in setOf(TransferStatus.SUBMITTING, TransferStatus.PENDING, TransferStatus.UNKNOWN) }) { "This account has an unresolved transaction. Check its status before sending again." }
+                check(mutableState.value.transfers.none { it.accountId == account.id && it.status in unresolved }) { "This account has an unresolved transaction. Check its status before sending again." }
                 val recipient = JSONObject(engine.run("validate", JSONObject().put("chain", account.chain.name).put("address", form.recipient.trim()))).getString("address")
                 val units = if (form.maximum) BigInteger.ZERO else BigDecimal(form.amount).movePointRight(asset.decimals).toBigIntegerExact().also { require(it.signum() > 0) { "Amount must be positive" } }
                 freshAccount(account)
@@ -367,6 +369,7 @@ class PortfolioViewModel(app: Application): AndroidViewModel(app) {
                 val prepared = engine.run("build", request); val row = JSONObject(prepared)
                 val draft = TransferDraft(asset.id, account.id, account.chain, asset.symbol, row.getString("to"), rawAmount(row.getString("amount"), asset.decimals),
                     rawAmount(row.getString("fee"), account.chain.decimals), rawAmount(row.getString("extraNative"), account.chain.decimals), prepared, row.getLong("expiresAt"))
+                transferSync.beforeSending(account.id, draft.nonce, form.given)
                 mutableTransfer.update { it.copy(draft = draft, stage = "review") }
             } catch (e: CancellationException) { throw e } catch (e: Exception) { mutableTransfer.update { it.copy(error = e.message ?: "Preparation failed", stage = null) } }
             finally { mutableTransfer.update { it.copy(working = false) }; mutableState.update { it.copy(busy = false) } }
@@ -380,23 +383,25 @@ class PortfolioViewModel(app: Application): AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 check(System.currentTimeMillis() < draft.expiresAt) { "Transaction estimate expired; prepare again" }
-                check(mutableState.value.transfers.none { it.accountId == draft.accountId && it.status in setOf(TransferStatus.SUBMITTING, TransferStatus.PENDING, TransferStatus.UNKNOWN) }) { "An unresolved transaction already exists" }
+                transferSync.beforeSending(draft.accountId, draft.nonce, form.given)
+                check(mutableState.value.transfers.none { it.accountId == draft.accountId && it.status in unresolved }) { "An unresolved transaction already exists" }
                 // Opening the coin app drops the earlier session. Reconnect before, never during, signing.
                 val session = freshSession()
                 val signed = JSONObject(engine.run("sign", JSONObject(draft.preparedJson), session, LedgerPermit.reviewedTransaction(draft.chain)))
                 check(System.currentTimeMillis() < draft.expiresAt) { "Transaction estimate expired during signing. Nothing was broadcast; prepare again." }
                 val id = signed.getString("txid"); require(id.matches(Regex(if (draft.chain == Chain.ETH) "0x[0-9a-fA-F]{64}" else "[0-9a-fA-F]{64}")))
-                val record = TransferRecord(id, draft.accountId, draft.chain, draft.symbol, draft.recipient, draft.amount.toPlainString(), TransferStatus.SUBMITTING)
+                val record = TransferRecord(id, draft.accountId, draft.chain, draft.symbol, draft.recipient, draft.amount.toPlainString(), TransferStatus.SUBMITTING, nonce = draft.nonce, validUntil = draft.validUntil)
                 mutableState.update { it.copy(transfers = listOf(record) + it.transfers) }; persist()
-                mutableTransfer.update { it.copy(stage = "broadcasting") }
+                mutableTransfer.update { it.copy(stage = "broadcasting") }; var submission = Submission.ACCEPTED
                 try {
                     transactions.broadcast(draft.chain, signed.getString("raw"), id, mutableState.value.preferences)
                     mutableState.update { it.copy(transfers = it.transfers.map { r -> if (r.txid == id) r.copy(status = TransferStatus.PENDING) else r }) }
                 } catch (e: Exception) {
                     // A transport timeout can happen after node acceptance. Never automatically submit again.
+                    submission = submissionAfter(e)
                     mutableState.update { it.copy(transfers = it.transfers.map { r -> if (r.txid == id) r.copy(status = TransferStatus.UNKNOWN, error = e.message) else r }) }
                 }
-                persist(); mutableTransfer.update { it.copy(stage = "submitted", draft = null) }
+                persist(); mutableTransfer.update { it.copy(stage = "submitted", draft = null, submission = submission) }
             } catch (e: TimeoutCancellationException) { mutableTransfer.update { it.copy(error = "Ledger confirmation timed out", stage = null, draft = null) }
             } catch (e: CancellationException) { throw e } catch (e: Exception) { mutableTransfer.update { it.copy(error = e.message ?: "Signing failed", stage = null, draft = null) } }
             finally { mutableTransfer.update { it.copy(working = false) }; mutableState.update { it.copy(busy = false) } }
@@ -434,23 +439,12 @@ class PortfolioViewModel(app: Application): AndroidViewModel(app) {
     }
     /** Opening the page passes [force] = false and reuses recent results; the refresh button always queries. */
     fun refreshReceipts(force: Boolean = false) { if (!storageLocked) receiptSync.start(force) }
+    fun unlockTransfer(txid: String) { if (!storageLocked) viewModelScope.launch { transferSync.unlock(txid) } }
     fun refreshTransfers() { viewModelScope.launch { checkTransfers(manual = true) } }
     private suspend fun checkTransfers(manual: Boolean = false) {
         if (storageLocked) return
         transferSync.check(manual)
-        // Outside the status round: reading token names again can take minutes. The check and both marks happen without
-        // a pause in between, so two rounds never update the same transaction.
-        while (!mutableState.value.sendLocked) {
-            val record = mutableState.value.transfers.find { it.status == TransferStatus.CONFIRMED && !it.balanceUpdateAttempted } ?: break
-            mutableState.update { it.copy(busy = true, transfers = it.transfers.map { r -> if (r.txid == record.txid) r.copy(balanceUpdateAttempted = true) else r }) }
-            try {
-                // Persist the attempt before querying balances, including across process death.
-                persist()
-                mutableState.value.accounts.find { it.id == record.accountId }?.let { freshAccount(it); refreshQuotes() }
-            }
-            catch (e: CancellationException) { throw e } catch (e: Exception) { reportMessage("Transaction confirmed; balance refresh failed: ${e.message}") }
-            finally { mutableState.update { it.copy(busy = false) } }
-        }
+        if (!mutableState.value.busy) balanceAfterTransfer.check()
     }
     private fun saveAsync() { viewModelScope.launch { try { persist() } catch (e: Exception) { mutableState.update { it.copy(message = e.message) } } } }
     override fun onCleared() { foregroundJob?.cancel(); transport?.close(); engine.close(); super.onCleared() }

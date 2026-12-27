@@ -94,6 +94,24 @@ class BalanceSync(
     }
 }
 
+/**
+ * Reads the balance again once a sent transaction is confirmed. [start] hands the work to [BalanceSync], so leaving the app
+ * or turning the phone does not stop it. A transaction is ticked off only after its balance was read or the reading failed:
+ * if the app is closed before that, the next start tries again. Once per start, so nothing can repeat forever.
+ */
+class BalanceAfterTransfer(private val state: MutableStateFlow<PortfolioState>, private val save: suspend () -> Unit, private val start: (Account, suspend () -> Unit) -> Unit) {
+    private val tried = mutableSetOf<String>()
+    fun check() {
+        val s = state.value
+        val due = s.transfers.filter { it.status == TransferStatus.CONFIRMED && !it.balanceUpdateAttempted && it.txid !in tried && it.accountId !in s.balanceWork }
+        for (account in s.accounts) {
+            val ids = due.filter { it.accountId == account.id }.map { it.txid }.toSet(); if (ids.isEmpty()) continue
+            tried += ids
+            start(account) { state.update { now -> now.copy(transfers = now.transfers.map { if (it.txid in ids) it.copy(balanceUpdateAttempted = true) else it }) }; save() }
+        }
+    }
+}
+
 /** Receipt queries wait only for main balances of the same chain; token names may take minutes and use the same request queue. */
 class ReceiptSync(
     private val scope: CoroutineScope, private val state: MutableStateFlow<PortfolioState>,
@@ -155,19 +173,54 @@ class TransferSync(
     }
     private suspend fun reporting(block: suspend () -> Unit) = try { block() } catch (e: CancellationException) { throw e } catch (e: Exception) { report(e.message ?: "Status query failed") }
     private suspend fun readAll(manual: Boolean) {
-        for (record in state.value.transfers.filter { it.status in unresolved }.take(20)) {
-            val now = clock(); val interval = if (record.chain == Chain.ADA) 60_000 else 30_000
-            if (if (manual) record.txid in fresh else now - (checkedAt[record.txid] ?: 0) < interval) continue
-            checkedAt[record.txid] = now; fresh += record.txid
-            try {
-                val found = status(record)
-                state.update { s -> s.copy(transferErrors = s.transferErrors - record.txid, transfers = s.transfers.map { r ->
-                    if (r.txid == record.txid) r.copy(status = found, error = if (found == TransferStatus.UNKNOWN || found == TransferStatus.SUBMITTING) r.error else null) else r }) }
-            } catch (e: CancellationException) { throw e } catch (e: Exception) {
+        fun due(record: TransferRecord) = if (manual) record.txid !in fresh else
+            clock() - (checkedAt[record.txid] ?: 0) >= if (record.status == TransferStatus.RELEASED) 600_000 else if (record.chain == Chain.ADA) 60_000 else 30_000
+        val all = state.value.transfers
+        for (record in (all.filter { it.status in unresolved } + all.filter { it.status == TransferStatus.RELEASED }).filter(::due).sortedBy { checkedAt[it.txid] ?: 0 }.take(20)) {
+            if (!due(record)) continue
+            checkedAt[record.txid] = clock(); fresh += record.txid
+            try { settle(record, look(record)) } catch (e: CancellationException) { throw e } catch (e: Exception) {
                 state.update { s -> s.copy(transferErrors = if (s.transferWork) s.transferErrors + (record.txid to (e.message ?: "Status query failed")) else s.transferErrors,
-                    transfers = s.transfers.map { r -> if (r.txid == record.txid) r.copy(error = e.message) else r }) }
+                    transfers = s.transfers.map { r -> if (r.txid == record.txid && r.status in unresolved) r.copy(error = e.message) else r }) }
             }
             save()
         }
+    }
+    /** Of the transactions with the same Ethereum number, one at most goes through. */
+    private suspend fun look(record: TransferRecord): TransferStatus {
+        val rivals = state.value.transfers.filter { record.nonce != null && it.nonce == record.nonce && it.accountId == record.accountId && it.chain == record.chain && it.txid != record.txid }
+        if (rivals.any { it.status == TransferStatus.CONFIRMED || it.status == TransferStatus.FAILED }) return TransferStatus.EXPIRED
+        // While another one waits, the number being used says nothing new about this one.
+        return status(record).let { if (it == TransferStatus.UNKNOWN && record.status == TransferStatus.RELEASED && rivals.any { r -> r.status in unresolved }) record.status else it }
+    }
+    /** An answer to an older question must not undo what happened in the meantime, unless it comes from the chain itself. */
+    private fun settle(record: TransferRecord, found: TransferStatus) = state.update { s -> s.copy(transferErrors = s.transferErrors - record.txid, transfers = s.transfers.map { r ->
+        if (r.txid == record.txid && (r.status == record.status || found == TransferStatus.CONFIRMED || found == TransferStatus.FAILED)) r.copy(status = found, error = if (found == TransferStatus.UNKNOWN || found == TransferStatus.SUBMITTING) r.error else null) else r }) }
+    /** The user's own decision. The number is forgotten: the app no longer vouches that the next transaction takes its place. */
+    suspend fun unlock(txid: String) {
+        if (state.value.transferWork || state.value.transfers.none { it.txid == txid && it.canUnlock(clock()) }) return
+        val since = System.nanoTime(); state.update { it.copy(transferWork = true) }
+        try {
+            reporting { round.withLock {
+                val record = state.value.transfers.find { it.txid == txid } ?: return@withLock
+                val found = if (record.canUnlock(clock())) look(record) else record.status; settle(record, found)
+                if (found == TransferStatus.UNKNOWN) state.update { s -> s.copy(transfers = s.transfers.map { if (it.txid == txid && it.status == found) it.copy(status = TransferStatus.RELEASED, nonce = null, error = null) else it }) }
+                save(); check(found == TransferStatus.UNKNOWN || found == TransferStatus.RELEASED) { "Transaction found on the network after all" }
+            } }
+            keepVisible(since, minVisibleMs)
+        } finally { state.update { it.copy(transferWork = false) } }
+    }
+    /**
+     * An unlocked transaction could go through after all. Sending stops if one did since the page was opened ([given]), if it is
+     * on the network now, or if the new one, with number [nonce], would not take its place. Waits for a running round, whose answer may decide.
+     */
+    suspend fun beforeSending(accountId: String, nonce: Long?, given: Set<String>) {
+        fun concerned() = state.value.transfers.filter { it.accountId == accountId && (it.status == TransferStatus.RELEASED || it.txid in given) }
+        if (concerned().isNotEmpty()) round.withLock { for (record in concerned()) {
+            var found = if (record.status == TransferStatus.RELEASED) look(record) else record.status
+            if (found == TransferStatus.RELEASED && record.nonce != null && record.nonce != nonce) found = TransferStatus.UNKNOWN
+            settle(record, found); save()
+            check(found == TransferStatus.RELEASED || found == TransferStatus.EXPIRED) { "Earlier transaction may still go through" }
+        } }
     }
 }

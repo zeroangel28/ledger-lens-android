@@ -28,6 +28,10 @@ class RecoveryUiTest {
         scrollToText("參考匯率").assertIsDisplayed()
     }
 
+    /** The keyboard slides in some time after typing, and may cover what was just scrolled into view. */
+    private fun waitToSee(text: String, substring: Boolean = false): SemanticsNodeInteraction {
+        compose.waitUntil(5_000) { runCatching { scrollToText(text, substring).assertIsDisplayed() }.isSuccess }; return scrollToText(text, substring)
+    }
     private fun scrollToText(text: String, substring: Boolean = false): SemanticsNodeInteraction {
         compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(text, substring = substring))
         return compose.onAllNodesWithText(text, substring = substring).onFirst()
@@ -79,10 +83,10 @@ class RecoveryUiTest {
         compose.onNodeWithText("設定").performClick()
         compose.onNodeWithText("資料來源").performClick()
         scrollToText("TronGrid API key").performTextInput("test-data-service-key")
-        scrollToText("前往 TronGrid 建立 API key").assertIsDisplayed()
-        scrollToText("儲存設定").performClick()
+        waitToSee("前往 TronGrid 建立 API key")
+        waitToSee("儲存設定").performClick()
         compose.runOnIdle { assertEquals("test-data-service-key", saved.tronGridKey) }
-        scrollToText("Cardano 已取消每日同步限制", substring = true).assertIsDisplayed()
+        waitToSee("Cardano 已取消每日同步限制", substring = true)
         capture("recovery-settings.png")
     }
     @Test fun knownBalanceWithoutQuotesDoesNotShowZeroTotal() {

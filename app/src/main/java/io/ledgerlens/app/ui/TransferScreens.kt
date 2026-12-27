@@ -107,8 +107,9 @@ private fun number(n: BigDecimal) = n.stripTrailingZeros().toPlainString()
         if (form.stage != "submitted") LinearProgressIndicator(progress = { if (draft != null) 1f else if (amountStep) 2 / 3f else 1 / 3f }, modifier = Modifier.fillMaxWidth())
         when {
             form.stage == "submitted" -> {
-                Icon(Icons.Outlined.HourglassTop, null, Modifier.size(40.dp), tint = MaterialTheme.colorScheme.primary)
-                Text(s["sentTitle"], style = MaterialTheme.typography.headlineSmall); Text(s["sentBody"], color = MaterialTheme.colorScheme.onSurfaceVariant)
+                val (icon, words) = when (form.submission) { Submission.ACCEPTED -> Icons.Outlined.HourglassTop to "sent"; Submission.UNCERTAIN -> Icons.Outlined.Info to "unsure"; Submission.REFUSED -> Icons.Outlined.ErrorOutline to "refused" }
+                Icon(icon, null, Modifier.size(40.dp), tint = if (form.submission == Submission.REFUSED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+                Text(s[words + "Title"], style = MaterialTheme.typography.headlineSmall); Text(s[words + "Body"], color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Button(onClick = onActivity, modifier = big) { Text(s["viewProgress"]) }
                 TextButton(onClick = onClose, modifier = big) { Text(s["close"]) }
             }

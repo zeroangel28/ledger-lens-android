@@ -2,7 +2,7 @@
 
 Kotlin / Jetpack Compose Android companion for **Ledger Flex**. Import public keys over USB or Bluetooth, then view Bitcoin, Ethereum, TRON and Cardano mainnet holdings without keeping the device connected. Prices come exclusively from **Binance Spot**, denominated in USDT.
 
-**Current version: 0.11.0.** See the [changelog](CHANGELOG.md) (Traditional Chinese). The portfolio chart offers 1W / 1M / 3M / 6M estimates. Opt-in one-hour price rise and fall notifications remain available. BTC/Cardano support new receiving addresses within an imported Ledger account. Supported sending assets: Native SegWit BTC, ETH, TRX, ADA, Ethereum USDT, TRON USDT and Cardano NIGHT. Private wallet keys and recovery phrases never leave Ledger. Physical Flex signing and address display over USB and BLE still need device validation; the supplied APK is a debug test build. This independent project is not affiliated with Ledger or Binance.
+**Current version: 0.11.1.** See the [changelog](CHANGELOG.md) (Traditional Chinese). The portfolio chart offers 1W / 1M / 3M / 6M estimates. Opt-in one-hour price rise and fall notifications remain available. BTC/Cardano support new receiving addresses within an imported Ledger account. Supported sending assets: Native SegWit BTC, ETH, TRX, ADA, Ethereum USDT, TRON USDT and Cardano NIGHT. Private wallet keys and recovery phrases never leave Ledger. Physical Flex signing and address display over USB and BLE still need device validation; the supplied APK is a debug test build. This independent project is not affiliated with Ledger or Binance.
 
 ## Features
 
@@ -17,10 +17,18 @@ Kotlin / Jetpack Compose Android companion for **Ledger Flex**. Import public ke
 - Opt-in rise and fall alerts for positive held, canonically mapped Binance Spot assets; default ±3%, selectable ±5%. Foreground checks use existing fresh quotes; optional WorkManager background checks run about every 15 minutes. Includes a labelled test notification and system-notification settings shortcut.
 - Historical estimate chart defaults to one month, with one week, three months and six months available. Uses fixed current quantities (including hidden holdings) times historical prices, missing prices valued at 0, date selection, accessible previous/next controls and a daily data table. This is an estimate, not actual historical holdings or investment profit/loss.
 - Receive with QR, copy/share and optional on-device verification of the selected address. BTC and Cardano can derive new receiving addresses from the imported public key, with encrypted address-index persistence and previous/next address navigation. Original addresses remain valid. Send with paste/QR, exact amounts or maximum, automatic fee reserve, phone review, Ledger approval and local signature verification before automatic broadcast.
-- Persisted pending/unknown/confirmed transaction history; network uncertainty never automatically causes another submission. Accounts with unresolved transfers cannot be removed or used to send again.
+- Persisted pending/unknown/confirmed transaction history; network uncertainty never automatically causes another submission. Accounts with unresolved transfers cannot be removed or used to send again. A transfer that never reached the network stops blocking its account once its validity is over (TRON, Cardano) or while its nonce is still free (Ethereum); otherwise the user can unlock the account after 24 hours and a warning.
 - Asset rows show their Binance Spot unit price. Unavailable balances/quotes display as unknown rather than zero; partial totals are labelled.
 - Android Keystore AES-GCM encryption for public keys, cached holdings and API credentials; app backup disabled.
 - Clearly marked, offline demo mode for previewing the interface.
+
+## Changed in v0.11.1
+
+- A transfer that never reached the network no longer blocks its account forever. TRON and Cardano transfers are given up once settled chain time is past their validity; an Ethereum account is unlocked while the nonce is unused, and the next transfer has to reuse it. Bitcoin and undecidable Ethereum transfers can be unlocked by the user after 24 hours, with a warning about paying twice. Unlocked transfers are looked up again before anything is sent.
+- After sending, the app says whether the transaction was accepted, refused or left without a clear answer.
+- TRON transfers count as confirmed once their block is settled, about a minute later than before, so the balance read afterwards is the new one. That reading also continues when the app is left.
+- TRON addresses that were never activated show their TRC-20 tokens.
+- Assets on the home screen use three lines, with the 24-hour change at the bottom.
 
 ## Changed in v0.11.0
 
