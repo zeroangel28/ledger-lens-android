@@ -24,6 +24,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -38,7 +39,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -222,23 +225,41 @@ private fun inCurrency(value: BigDecimal, state: PortfolioState): String {
 }
 /** An unverified token must not borrow a familiar badge: "USDT-GIFT" would otherwise be shortened to "USDT". */
 @Composable private fun UnknownCoin() = Box(Modifier.size(40.dp).background(MaterialTheme.colorScheme.surfaceVariant, CircleShape), contentAlignment = Alignment.Center) { Text("?", color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Bold) }
-@Composable internal fun ListRow(title: String, subtitle: String, onClick: () -> Unit, lead: (@Composable () -> Unit)? = null, end: String? = null, endSub: String? = null, alert: Boolean = false, note: AnnotatedString? = null) {
+/** Without [onClick] the row only shows something. */
+@Composable internal fun ListRow(title: String, subtitle: String, onClick: (() -> Unit)?, lead: (@Composable () -> Unit)? = null, end: String? = null, endSub: String? = null, alert: Boolean = false, note: AnnotatedString? = null) {
+    val below = if (note == null) AnnotatedString(subtitle) else AnnotatedString("$subtitle · ") + note
+    val amounts: @Composable (Modifier) -> Unit = { modifier -> Column(modifier, horizontalAlignment = Alignment.End) {
+        FitText(end.orEmpty(), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.End)
+        endSub?.let { FitText(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End) }
+    } }
     Column {
-        Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).heightIn(min = 64.dp).padding(vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            lead?.invoke()
-            Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(if (note == null) AnnotatedString(subtitle) else AnnotatedString("$subtitle · ") + note, style = MaterialTheme.typography.bodySmall, color = if (alert) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            if (end == null) Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            // Long amounts wrap instead of squeezing out the name on the left.
-            else Column(Modifier.widthIn(max = 180.dp), horizontalAlignment = Alignment.End) {
-                FitText(end, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.End)
-                endSub?.let { FitText(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End) }
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val apart = end != null && !amountFitsBeside(title, below, end, endSub, maxWidth - if (lead == null) 0.dp else 52.dp)
+            Column(Modifier.fillMaxWidth().then(if (onClick == null) Modifier else Modifier.clickable(role = Role.Button, onClick = onClick)).heightIn(min = 64.dp).padding(vertical = 10.dp), verticalArrangement = Arrangement.Center) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    lead?.invoke()
+                    Column(Modifier.weight(1f)) {
+                        Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        if (below.isNotEmpty()) FitText(below, style = MaterialTheme.typography.bodySmall, color = if (alert) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if (end != null) { if (!apart) amounts(Modifier.widthIn(max = amountColumn)) }
+                    else if (onClick != null) Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (apart) amounts(Modifier.fillMaxWidth())
             }
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
     }
+}
+private val amountColumn = 180.dp
+/** Long amounts wrap instead of squeezing out the name on the left. With large fonts even that is not enough, and the amounts get a line of their own. */
+@Composable private fun amountFitsBeside(title: String, below: AnnotatedString, end: String, endSub: String?, room: Dp): Boolean {
+    val fitter = rememberTextFitter(); val density = LocalDensity.current; val big = MaterialTheme.typography.titleMedium; val small = MaterialTheme.typography.bodySmall
+    return remember(title, below, end, endSub, room, fitter, big, small) { with(density) {
+        val texts = listOfNotNull(AnnotatedString(end) to big, endSub?.let { AnnotatedString(it) to small }); val column = amountColumn.toPx()
+        val widest = texts.maxOf { (text, style) -> fitter.width(text, style) }; val left = (room - 12.dp).toPx() - minOf(column, widest)
+        (widest <= column || texts.all { (text, style) -> fitter.fits(text, style, column) }) && fitter.fitsAsIs(AnnotatedString(title), big, left) && fitter.fits(below, small, left)
+    } }
 }
 @Composable private fun ChainChips(selected: String?, s: Strings, onSelect: (String?) -> Unit) {
     FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -246,8 +267,9 @@ private fun inCurrency(value: BigDecimal, state: PortfolioState): String {
         Chain.entries.forEach { c -> FilterChip(selected = selected == c.name, onClick = { onSelect(c.name) }, label = { Text(c.title) }) }
     }
 }
-@Composable internal fun DetailLine(key: String, value: String) {
-    Column { Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) { Text(key, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant); Text(value, Modifier.weight(1.2f), textAlign = TextAlign.End) }; HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)) }
+/** [amount] keeps the number in one piece. The send review does not ask for it, so that page looks as before. */
+@Composable internal fun DetailLine(key: String, value: String, amount: Boolean = false) {
+    Column { Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) { Text(key, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant); if (amount) FitText(value, Modifier.weight(1.2f), textAlign = TextAlign.End) else Text(value, Modifier.weight(1.2f), textAlign = TextAlign.End) }; HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)) }
 }
 @Composable private fun AssetRow(asset: Asset, state: PortfolioState, s: Strings, onClick: () -> Unit) {
     val privacy = state.preferences.privacy; val account = state.accounts.find { it.id == asset.accountId }
@@ -262,16 +284,23 @@ private fun inCurrency(value: BigDecimal, state: PortfolioState): String {
 }
 
 @Composable private fun ShareRow(symbol: String, percent: BigDecimal, detail: String? = null) {
+    val scale = LocalDensity.current.fontScale; val row = Modifier.fillMaxWidth().padding(vertical = 5.dp).semantics(mergeDescendants = true) {}
     // One hue for every row: the label names the coin, so the bar only has to show size.
-    Row(Modifier.fillMaxWidth().padding(vertical = 5.dp).semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+    val bar: @Composable (Modifier) -> Unit = { modifier -> Box(modifier.height(8.dp).background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(4.dp))) {
+        Box(Modifier.fillMaxHeight().fillMaxWidth(percent.toFloat().div(100f).coerceIn(0.01f, 1f)).background(MaterialTheme.colorScheme.primary, RoundedCornerShape(4.dp)))
+    } }
+    val amount: @Composable (String) -> Unit = { FitText(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+    // Decided by the font size alone: bars can only be compared when every row has the same layout.
+    if (detail != null && scale >= 1.3f) Column(row, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { Text(symbol, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis); FitText(sharePercent(percent), style = MaterialTheme.typography.bodyMedium) }
+        bar(Modifier.fillMaxWidth()); amount(detail)
+    } else Row(row, horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(symbol, Modifier.width(72.dp), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Box(Modifier.weight(1f).height(8.dp).background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(4.dp))) {
-            Box(Modifier.fillMaxHeight().fillMaxWidth(percent.toFloat().div(100f).coerceIn(0.01f, 1f)).background(MaterialTheme.colorScheme.primary, RoundedCornerShape(4.dp)))
-        }
+        bar(Modifier.weight(1f))
         // A fixed column keeps every track the same length, otherwise the bars could not be compared.
-        Column(horizontalAlignment = Alignment.End, modifier = Modifier.width(if (detail == null) 56.dp else 120.dp)) {
+        Column(horizontalAlignment = Alignment.End, modifier = Modifier.width(if (detail == null) 56.dp * scale else 120.dp)) {
             FitText(sharePercent(percent), style = MaterialTheme.typography.bodyMedium)
-            detail?.let { FitText(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            detail?.let { amount(it) }
         }
     }
 }
@@ -333,7 +362,7 @@ private fun inCurrency(value: BigDecimal, state: PortfolioState): String {
 }
 @Composable private fun RateLine(state: PortfolioState, s: Strings, base: WatchCoin, counter: WatchCoin) {
     val rate = referenceRate(state.watchQuotes, base, counter)
-    DetailLine("1 ${base.label}", rate?.let { shortRate(it.quotePerBase) + " " + counter.label } ?: s["referenceRateUnavailable"])
+    DetailLine("1 ${base.label}", rate?.let { shortRate(it.quotePerBase) + " " + counter.label } ?: s["referenceRateUnavailable"], amount = true)
 }
 @Composable private fun Total(state: PortfolioState, s: Strings, preview: Boolean, onHistory: () -> Unit) {
     val privacy = state.preferences.privacy; val twd = state.preferences.currency == "TWD"; val rate = state.twdRate
@@ -343,7 +372,7 @@ private fun inCurrency(value: BigDecimal, state: PortfolioState): String {
         Column(Modifier.clickable(enabled = !preview, role = Role.Button, onClickLabel = s["historyTitle"], onClick = onHistory).padding(20.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(s[if (state.valuationComplete || !state.hasKnownValuation) "walletEstimate" else "walletPartial"], color = colors.heroMuted)
             // A smaller unit keeps six-figure totals on one line inside the card.
-            FitText(when { privacy -> AnnotatedString("••••"); !state.hasKnownValuation -> AnnotatedString("—"); twd && rate != null -> AnnotatedString(formatTwd(state.total, rate)); else -> buildAnnotatedString { append(money(state.total)); withStyle(SpanStyle(fontSize = 18.sp)) { append(" USDT") } } }, style = MaterialTheme.typography.headlineLarge)
+            FitText(when { privacy -> AnnotatedString("••••"); !state.hasKnownValuation -> AnnotatedString("—"); twd && rate != null -> AnnotatedString(formatTwd(state.total, rate)); else -> buildAnnotatedString { append(money(state.total)); withStyle(SpanStyle(fontSize = (18 / 34f).em)) { append(" USDT") } } }, style = MaterialTheme.typography.headlineLarge)
             if (twd && !privacy) FitText(if (rate == null) s["twdUnavailable"] else (if (state.hasKnownValuation) money(state.total) + " USDT · " else "") + "1 USDT = NT$ " + quantity(rate.price), style = MaterialTheme.typography.bodyMedium)
             if (!privacy) portfolioDayChange(state)?.let { change ->
                 val sign = when (change.amount.signum()) { 1 -> "+"; -1 -> "−"; else -> "" }
@@ -359,6 +388,7 @@ private fun inCurrency(value: BigDecimal, state: PortfolioState): String {
 @Composable private fun AssetScreen(asset: Asset, state: PortfolioState, s: Strings, preview: Boolean, onClose: () -> Unit, onSend: () -> Unit, onReceive: () -> Unit, onHide: () -> Unit, onReceipt: (Receipt) -> Unit, onTransfer: (TransferRecord) -> Unit) {
     val privacy = state.preferences.privacy; val account = state.accounts.find { it.id == asset.accountId }
     TransferWindow(tokenLabel(asset.symbol, s) + stakingLabel(asset, s), s, false, onClose) {
+        if (preview) Notice(s["demoNotice"], Icons.Outlined.Info)
         Column {
             FitText(if (privacy) "••••" else if (!asset.balanceKnown) state.missingBalance(asset.accountId, s) else quantity(asset.quantity) + " " + tokenLabel(asset.symbol, s), style = MaterialTheme.typography.headlineSmall)
             assetValue(asset, state)?.let { FitText("≈ $it", color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -369,11 +399,11 @@ private fun inCurrency(value: BigDecimal, state: PortfolioState): String {
             OutlinedButton(onClick = onReceive, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) { Text(s["receive"]) }
         }
         Column {
-            DetailLine(s["price"], if (privacy) "••••" else asset.quote?.takeIf { it.state != QuoteState.MISSING }?.let { quantity(it.price) } ?: s["noPrice"])
-            if (!privacy) priceDayChange(asset, state.dayOpens)?.let { DetailLine(s["dayChange"], signedPercent(it)) }
+            DetailLine(s["price"], if (privacy) "••••" else asset.quote?.takeIf { it.state != QuoteState.MISSING }?.let { quantity(it.price) } ?: s["noPrice"], amount = true)
+            if (!privacy) priceDayChange(asset, state.dayOpens)?.let { DetailLine(s["dayChange"], signedPercent(it), amount = true) }
             DetailLine(s["balanceTime"], timestamp(state.snapshots[asset.accountId]?.at))
             DetailLine(s["priceTime"], timestamp(asset.quote?.at))
-            DetailLine(s["network"], asset.chain.title + " · Mainnet")
+            DetailLine(s["network"], asset.chain.title)
             DetailLine(s["accounts"], account?.name.orEmpty())
             if (canTransfer(asset)) DetailLine(s["feePaidIn"], asset.chain.symbol)
         }
@@ -490,29 +520,67 @@ internal fun explorerUrl(chain: Chain, txid: String) = when (chain) { Chain.BTC 
         if (preview) item { DemoBanner(s, onPreview) }
         if (state.accounts.isEmpty()) item { EmptyAccounts(s) }
         items(state.accounts, key = { it.id }) { a ->
-            val snap = state.snapshots[a.id]; val stage = state.balanceWork[a.id]; val problem = stage != BalanceStage.MAIN && (snap?.error != null || snap?.warning != null)
-            val status = when { stage == BalanceStage.MAIN -> s["balanceLoading"]; problem -> s["accountPartial"]; (snap?.at ?: 0L) == 0L -> s["unknownBalance"]; else -> s["balanceAt"] + " " + timestamp(snap?.at) }
-            ListRow(a.name, listOfNotNull(a.chain.title, s["watchTag"].takeIf { a.watchOnly }, status, s["tokensLoadingShort"].takeIf { stage == BalanceStage.TOKENS }).joinToString(" · "), { onOpen(a) }, { Coin(a.chain.symbol, a.chain) }, alert = problem)
+            val snap = state.snapshots[a.id]; val reading = state.readingBalance(a.id); val problem = !reading && (snap?.error != null || snap?.warning != null)
+            val privacy = state.preferences.privacy; val value = state.accountValue(a.id); val missing = state.missingBalance(a.id, s)
+            val coins = nativeAsset(a, state).takeIf { it.balanceKnown }?.let { groupDigits(shortQuantity(it.quantity)) + " " + it.symbol }
+            val amounts = if (privacy) listOf("••••", "••••") else accountAmounts(a, value, coins, missing, state).ifEmpty { listOf(missing) }
+            val at = snap?.at?.takeIf { it > 0 }?.let { s["balanceAt"] + " " + timestamp(it) }
+            val status = (if (reading) listOf(s["balanceLoading"]) else if (problem) listOf(s["accountPartial"], at) else listOf(at ?: missing)).filter { it != amounts.first() }
+            ListRow(a.name, (listOf(a.chain.title, s["watchTag"].takeIf { a.watchOnly }) + status + listOf(s["acctPartial"].takeIf { value.total != null && value.partial }, s["tokensLoadingShort"].takeIf { state.balanceWork[a.id] == BalanceStage.TOKENS })).filterNotNull().joinToString(" · "),
+                { onOpen(a) }, { Coin(a.chain.symbol, a.chain) }, amounts.first(), amounts.getOrNull(1), alert = problem)
         }
         item { Button(onClick = onAdd, modifier = Modifier.padding(vertical = 20.dp).then(primaryButton)) { Icon(Icons.Outlined.Add, null); Spacer(Modifier.width(8.dp)); Text(s["addAccount"]) } }
+    }
+}
+private fun nativeAsset(a: Account, state: PortfolioState) = state.snapshots[a.id]?.assets?.find { it.contract == null } ?: nativePlaceholder(a)
+/** The estimate first, then the chain's own coin, so an account holding only USDT does not look empty. Nothing at all while neither is known. */
+private fun accountAmounts(a: Account, value: AccountValue, coins: String?, missing: String, state: PortfolioState) =
+    if (value.total == null) listOfNotNull(coins) else listOf(inCurrency(value.total, state), coins ?: "${a.chain.symbol} · $missing")
+/** The chain's own coin always, then the most valuable assets with a price. The asset page has the rest. */
+@Composable private fun AccountAssets(a: Account, state: PortfolioState, s: Strings) {
+    val privacy = state.preferences.privacy; val native = nativeAsset(a, state); val all = state.snapshots[a.id]?.assets.orEmpty()
+    val others = all.filter { it.contract != null && !it.hidden && isVisible(it, state.preferences) && (it.isStaking || assetValue(it, state) != null) }.sortedByDescending { it.value }.take(4)
+    // One row and one sentence in private mode, whatever the account holds, so the number of tokens stays private.
+    val listed = if (privacy) listOf(native) else (others + native).sortedByDescending { it.value }
+    Column {
+        listed.forEach { asset ->
+            val amount = if (!asset.balanceKnown) "—" else groupDigits(shortQuantity(asset.quantity)) + " " + tokenLabel(asset.symbol, s); val value = assetValue(asset, state)
+            ListRow(tokenLabel(asset.symbol, s) + stakingLabel(asset, s), (unnamedContract(asset.symbol, asset.contract) ?: asset.name) + if (asset.balanceKnown || privacy) "" else " · " + state.missingBalance(a.id, s), null, { Coin(asset.symbol, asset.chain) }, if (privacy) "••••" else value ?: amount, if (privacy) "••••" else amount.takeIf { value != null })
+        }
+        if (privacy || state.balanceWork[a.id] == BalanceStage.TOKENS || all.any { it !in listed }) Text(s["acctMore"], Modifier.padding(top = 12.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 @Composable private fun AccountScreen(a: Account, state: PortfolioState, s: Strings, preview: Boolean, onClose: () -> Unit, onReceive: () -> Unit, onRename: (String) -> Unit, onRemove: () -> Unit) {
     val clipboard = LocalClipboardManager.current; var copied by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }; var removing by remember { mutableStateOf(false) }; val snap = state.snapshots[a.id]
+    val privacy = state.preferences.privacy; val value = state.accountValue(a.id); val missing = state.missingBalance(a.id, s)
+    val coins = nativeAsset(a, state).takeIf { it.balanceKnown }?.let { quantity(it.quantity) + " " + it.symbol }
     TransferWindow(a.name, s, false, onClose) {
-        Text(a.chain.title + " · Mainnet" + if (a.watchOnly) " · " + s["watchTag"] else "", color = MaterialTheme.colorScheme.primary)
+        if (preview) Notice(s["demoNotice"], Icons.Outlined.Info)
+        Text(a.chain.title + if (a.watchOnly) " · " + s["watchTag"] else "", color = MaterialTheme.colorScheme.primary)
         Text(a.address, fontFamily = FontFamily.Monospace)
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        // Three lines of a fixed height: whatever they say, the buttons below stay where the finger expects them.
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            val amounts = if (privacy) listOf("••••", "••••") else accountAmounts(a, value, coins, missing, state)
+            val kind = s[when { value.total == null -> "balanceAt"; value.partial -> "acctPartial"; else -> "acctValue" }]
+            FitText(if (value.total == null && coins == null) missing else if (state.readingBalance(a.id)) kind + " · " + s["balanceLoading"] else kind, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, singleLine = true)
+            FitText(amounts.getOrElse(0) { "" }, style = MaterialTheme.typography.headlineSmall, singleLine = true)
+            FitText(amounts.getOrElse(1) { "" }, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, singleLine = true)
+            if (a.watchOnly && (a.chain == Chain.BTC || a.chain == Chain.ADA)) Text(s["watchPartial"], Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (!preview) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Button(onClick = onReceive, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) { Text(s["receive"]) }
             OutlinedButton(onClick = { clipboard.setText(AnnotatedString(a.address)); copied = true }, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) { Text(s[if (copied) "copied" else "copy"]) }
         }
         DetailLine(s["balanceTime"], timestamp(snap?.at))
-        if (!a.watchOnly) Advanced(s) { Text(s["path"] + " · m/" + a.path, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) }
-        TextButton(onClick = { renaming = true }, modifier = primaryButton) { Text(s["rename"]) }
-        TextButton(onClick = { removing = true }, enabled = !state.busy, modifier = primaryButton) { Text(s["remove"], color = MaterialTheme.colorScheme.error) }
+        if (!preview) {
+            if (!a.watchOnly) Advanced(s) { Text(s["path"] + " · m/" + a.path, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) }
+            TextButton(onClick = { renaming = true }, modifier = primaryButton) { Text(s["rename"]) }
+            TextButton(onClick = { removing = true }, enabled = !state.busy, modifier = primaryButton) { Text(s["remove"], color = MaterialTheme.colorScheme.error) }
+        }
         // Changes height while reading, so it stays below: above, it would move "remove" under a finger aiming at "rename".
         AccountProblems(a, state, s)
+        AccountAssets(a, state, s)
     }
     if (renaming) { var name by remember { mutableStateOf(a.name) }
         AlertDialog(onDismissRequest = { renaming = false }, title = { Text(s["rename"]) }, text = { OutlinedTextField(name, { name = it.take(60) }, singleLine = true) },
