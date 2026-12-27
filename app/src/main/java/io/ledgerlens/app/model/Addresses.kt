@@ -18,3 +18,5 @@ fun PortfolioState.hasAddress(chain: Chain, address: String) = accounts.filter {
     a.address == address || a.canRotateReceivingAddress && (0..a.receiveIndex).any { a.receivingAddress(it).address == address }
 }
 fun PortfolioState.watchedCopies(account: Account) = accounts.filter { it.watchOnly && it.chain == account.chain && it.address == account.address }.map { it.id }.toSet()
+/** Other accounts that hold the very same address, for example a watched copy of a Ledger account. */
+fun PortfolioState.sameAddress(a: Account): List<Account> = accounts.filter { it.id != a.id && it.chain == a.chain && it.address == a.address }

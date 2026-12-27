@@ -63,9 +63,9 @@ private fun historyDate(day: Long) = LocalDate.ofEpochDay(day).format(DateTimeFo
                 }
             } else if (selected != null) {
                 Text(historyDate(selected.day) + " · " + s[if (selected.day == today) "historyLatest" else "historyDaily"], modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.labelMedium)
-                Text(historyMoney(selected.value) + " USDT", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                if (change != null) Text(s["historyChange"] + " · " + (if (change.signum() > 0) "+" else "") + historyMoney(change) + " USDT · " + (percent?.let { (if (it.signum() > 0) "+" else "") + it.toPlainString() + "%" } ?: "—"), style = MaterialTheme.typography.bodySmall)
-                Text(historyMoney(maximum) + " USDT", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                FitText(historyMoney(selected.value) + " USDT", style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold))
+                if (change != null) FitText(s["historyChange"] + " · " + (if (change.signum() > 0) "+" else "") + historyMoney(change) + " USDT · " + (percent?.let { (if (it.signum() > 0) "+" else "") + it.toPlainString() + "%" } ?: "—"), style = MaterialTheme.typography.bodySmall)
+                FitText(historyMoney(maximum) + " USDT", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Canvas(Modifier.fillMaxWidth().height(180.dp).semantics { contentDescription = s["historyChartDescription"] }
                     .pointerInput(points) { detectTapGestures { tap ->
                         val index = (((tap.x - 8.dp.toPx()) / (size.width - 16.dp.toPx()).coerceAtLeast(1f)).coerceIn(0f, 1f) * points.lastIndex).roundToInt()
@@ -97,7 +97,7 @@ private fun historyDate(day: Long) = LocalDate.ofEpochDay(day).format(DateTimeFo
             } else if (!history.loading) { Text(s["historyEmpty"]) }
             if (history.unknownBalances > 0) Text(s["historyUnknown"], style = MaterialTheme.typography.bodySmall)
             if (history.error != null) {
-                Text(s["historyError"] + "\n" + s.explain(history.error), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                HistoryFailure(history.error, s, privacy)
                 TextButton(onClick = onRefresh, enabled = !history.loading, modifier = Modifier.heightIn(min = 48.dp)) { Text(s["historyRetry"]) }
             }
             Text(s["historyMethod"], style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -107,7 +107,7 @@ private fun historyDate(day: Long) = LocalDate.ofEpochDay(day).format(DateTimeFo
         LazyColumn(Modifier.heightIn(max = 400.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             items(points, key = { it.day }) { point -> Column {
                 Text(historyDate(point.day) + " UTC", style = MaterialTheme.typography.labelMedium)
-                Text(historyMoney(point.value) + " USDT")
+                FitText(historyMoney(point.value) + " USDT")
                 if (point.missingPrices > 0) Text(s["historyMissingOnDate"] + " · " + point.missingPrices, style = MaterialTheme.typography.bodySmall)
             } }
         }

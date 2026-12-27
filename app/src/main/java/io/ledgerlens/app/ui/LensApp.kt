@@ -81,7 +81,7 @@ internal fun sharePercent(n: BigDecimal): String = if (n < BigDecimal("0.1")) "<
 /** Receipts can be years old, so the year appears whenever it is not the current one. */
 private fun receivedAt(at: Long): String { val zone = java.time.ZoneId.systemDefault(); val day = java.time.Instant.ofEpochMilli(at).atZone(zone); return if (day.year == java.time.LocalDate.now(zone).year) timestamp(at) else SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date(at)) }
 private fun timestamp(at: Long?) = if (at == null || at == 0L) "—" else SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(Date(at))
-private val primaryButton = Modifier.fillMaxWidth().heightIn(min = 52.dp)
+internal val primaryButton = Modifier.fillMaxWidth().heightIn(min = 52.dp)
 private const val HOME = 5
 private const val ACTIVITY = 3
 private const val ACCOUNTS = 1
@@ -158,7 +158,7 @@ private const val SETTINGS = 2
             when (tab) {
                 HOME -> Home(shown, s, preview, page, onPreview = { preview = !preview }, onAdd = { adding = true }, onHistory = { historyOpen = true; onHistory() }, onPick = { picking = it },
                     onAsset = { assetId = it.id }, onSources = { settingsPage = "Data"; tab = SETTINGS }, onAllocation = { allocationOpen = true })
-                ACTIVITY -> Activity(state, s, page, activityKind, { activityKind = it }, activityChain, { activityChain = it }, { settingsPage = "Data"; tab = SETTINGS }, { receiptId = it.id }) { txid = it.txid }
+                ACTIVITY -> Activity(state, s, preview, page, activityKind, { activityKind = it }, activityChain, { activityChain = it }, { settingsPage = "Data"; tab = SETTINGS }, { receiptId = it.id }) { txid = it.txid }
                 ACCOUNTS -> Accounts(state, s, page, { adding = true }) { accountId = it.id }
                 else -> Settings(settingsPage, { settingsPage = it }, state.preferences, s, onPreferences, page, sources, features.checkSources) {
                     PriceAlertSettingsPanel(priceAlerts, s, onPriceAlerts, onTestNotification, onNotificationSettings, backgroundHealth, onBatterySettings, onBatteryOptimizationSettings, onBackgroundTest)
@@ -174,10 +174,10 @@ private const val SETTINGS = 2
         AssetScreen(asset, shown, s, preview, { assetId = null }, { onSend(asset.id) }, { openReceive(asset) }, { onHide(asset.id) }, { receiptId = it.id }) { txid = it.txid }
     }
     state.accounts.find { it.id == accountId }?.let { a ->
-        AccountScreen(a, state, s, { accountId = null }, { receiving = a.id; receivingAsset = null }, { features.rename(a.id, it) }) { onRemove(a.id); accountId = null }
+        AccountScreen(a, state, s, preview, { accountId = null }, { receiving = a.id; receivingAsset = null }, { features.rename(a.id, it) }) { onRemove(a.id); accountId = null }
     }
     state.transfers.find { it.txid == txid }?.let { TransferDetail(it, s, state.preferences.privacy) { txid = null } }
-    state.receipts.values.firstNotNullOfOrNull { log -> log.rows.find { it.id == receiptId } }?.let { ReceiptDetail(it, state, s) { receiptId = null } }
+    state.receipts.values.firstNotNullOfOrNull { log -> log.rows.find { it.id == receiptId } }?.let { ReceiptDetail(it, state, s, preview) { receiptId = null } }
     picking?.let { mode -> PickAsset(mode, state, s, { picking = null }) { asset -> picking = null; if (mode == "send") onSend(asset.id) else openReceive(asset) } }
     if (connect) ModalBottomSheet(onDismissRequest = { if (!state.busy) connect = false }) { ConnectionPanel(state, devices, connection, s, onUsb, onScan, onBle, onDisconnect) }
     if (!connect) {
@@ -194,11 +194,9 @@ private const val SETTINGS = 2
     state.message?.let { message -> AlertDialog(onDismissRequest = onDismiss, title = { Text("Ledger Lens") }, text = { Text(s.explain(message)) }, confirmButton = { TextButton(onClick = onDismiss) { Text(s["close"]) } }) }
 }
 
-/** In private mode, provider messages without a translation stay hidden. Several hosts often fail for one reason. */
-private fun reasons(errors: List<String>, s: Strings, privacy: Boolean) = errors.map { it to s.explain(it) }.filter { (raw, text) -> !privacy || raw != text }.flatMap { it.second.lines() }.distinct()
-private fun Collection<Account>.chainTitles() = map { it.chain.title }.distinct().joinToString("、")
+internal fun Collection<Account>.chainTitles() = map { it.chain.title }.distinct().joinToString("、")
 private fun PortfolioState.missingBalance(accountId: String, s: Strings) = s[if (balanceWork[accountId] == BalanceStage.MAIN) "balanceLoading" else "unknownBalance"]
-@Composable private fun LoadingLine(text: String) = Column(Modifier.fillMaxWidth().padding(vertical = 8.dp).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }, verticalArrangement = Arrangement.spacedBy(8.dp)) { LinearProgressIndicator(Modifier.fillMaxWidth()); Text(text, style = MaterialTheme.typography.bodyMedium) }
+@Composable internal fun LoadingLine(text: String) = Column(Modifier.fillMaxWidth().padding(vertical = 8.dp).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }, verticalArrangement = Arrangement.spacedBy(8.dp)) { LinearProgressIndicator(Modifier.fillMaxWidth()); Text(text, style = MaterialTheme.typography.bodyMedium) }
 private fun stakingLabel(asset: Asset, s: Strings) = if (asset.isStaking) " · " + s[asset.contract!!] else ""
 /** Null hides the row when the balance or price is unknown, so a missing value never looks like zero. */
 private fun assetValue(asset: Asset, state: PortfolioState): String? {
@@ -228,8 +226,8 @@ private fun inCurrency(value: BigDecimal, state: PortfolioState): String {
             if (end == null) Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             // Long amounts wrap instead of squeezing out the name on the left.
             else Column(Modifier.widthIn(max = 180.dp), horizontalAlignment = Alignment.End) {
-                Text(end, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.End)
-                endSub?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End) }
+                FitText(end, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.End)
+                endSub?.let { FitText(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End) }
             }
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
@@ -249,10 +247,10 @@ private fun inCurrency(value: BigDecimal, state: PortfolioState): String {
     val price = when { privacy -> null; asset.quote == null || asset.quote.state == QuoteState.MISSING -> s["noPrice"]; else -> quantity(asset.quote.price) + " USDT" + if (asset.quote.state == QuoteState.STALE) " · " + s["stale"] else "" }
     val several = state.accounts.count { it.chain == asset.chain } > 1
     val subtitle = listOfNotNull(asset.chain.title, if (account?.watchOnly == true) s["watchTag"] else null, account?.name.takeIf { (several || account?.watchOnly == true) && it != asset.chain.title }, s["hidden"].takeIf { asset.hidden }, price).joinToString(" · ")
-    val amount = if (privacy) "••••" else if (!asset.balanceKnown) state.missingBalance(asset.accountId, s) else groupDigits(shortQuantity(asset.quantity)) + " " + asset.symbol
+    val amount = if (privacy) "••••" else if (!asset.balanceKnown) state.missingBalance(asset.accountId, s) else groupDigits(shortQuantity(asset.quantity)) + " " + tokenLabel(asset.symbol, s)
     val value = assetValue(asset, state)
     val change = if (privacy) null else priceDayChange(asset, state.dayOpens)?.let { buildAnnotatedString { withStyle(SpanStyle(color = moveColor(it, state.preferences.redUp), fontWeight = FontWeight.Medium)) { append(signedPercent(it)) } } }
-    ListRow(asset.symbol + stakingLabel(asset, s), subtitle, onClick, { Coin(asset.symbol, asset.chain) }, value ?: amount, amount.takeIf { value != null }, note = change)
+    ListRow(tokenLabel(asset.symbol, s) + stakingLabel(asset, s), subtitle, onClick, { Coin(asset.symbol, asset.chain) }, value ?: amount, amount.takeIf { value != null }, note = change)
 }
 
 @Composable private fun ShareRow(symbol: String, percent: BigDecimal, detail: String? = null) {
@@ -264,8 +262,8 @@ private fun inCurrency(value: BigDecimal, state: PortfolioState): String {
         }
         // A fixed column keeps every track the same length, otherwise the bars could not be compared.
         Column(horizontalAlignment = Alignment.End, modifier = Modifier.width(if (detail == null) 56.dp else 120.dp)) {
-            Text(sharePercent(percent), style = MaterialTheme.typography.bodyMedium)
-            detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            FitText(sharePercent(percent), style = MaterialTheme.typography.bodyMedium)
+            detail?.let { FitText(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
     }
 }
@@ -294,13 +292,8 @@ private fun inCurrency(value: BigDecimal, state: PortfolioState): String {
     val list = rememberLazyListState(); LaunchedEffect(preview) { list.scrollToItem(0) }
     LazyColumn(modifier, state = list, contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp)) {
         if (preview) item { Notice(s["demoNotice"], Icons.Outlined.Info); TextButton(onClick = onPreview) { Text(s["exitDemo"]) } }
-        if (state.accounts.isEmpty()) item {
-            Column(Modifier.fillMaxWidth().padding(vertical = 32.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                Text(s["emptyTitle"], style = MaterialTheme.typography.headlineSmall); Text(s["emptyBody"], color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Button(onClick = onAdd, modifier = primaryButton) { Text(s["addAccount"]) }
-                TextButton(onClick = onPreview, modifier = primaryButton) { Text(s["demo"]) }
-            }
-        } else {
+        if (state.accounts.isEmpty()) item { EmptyPortfolio(s, onAdd, onPreview) }
+        else {
             item { Total(state, s, preview, onHistory) }
             if (!preview) item {
                 Row(Modifier.padding(vertical = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -312,19 +305,7 @@ private fun inCurrency(value: BigDecimal, state: PortfolioState): String {
             // Watched addresses cannot send anyway, so the grey button needs no explanation for them.
             if (naming.isNotEmpty()) item { Box(Modifier.padding(bottom = 12.dp)) { Notice(s["tokensLoading"] + naming.chainTitles() + if (state.accounts.any { !it.watchOnly }) "\n" + s["sendWaits"] else "", Icons.Outlined.HourglassTop) } }
             if (state.accounts.any { it.id !in state.balanceWork && state.snapshots[it.id]?.tokensUnread == true }) item { Box(Modifier.padding(bottom = 12.dp)) { Notice(s["tokensUnread"], Icons.Outlined.Info) } }
-            val incomplete = state.accounts.filter { a -> state.balanceWork[a.id] != BalanceStage.MAIN && state.snapshots[a.id]?.let { it.error != null || it.warning != null } == true }
-            if (!preview && incomplete.isNotEmpty()) item {
-                val failed = incomplete.mapNotNull { state.snapshots[it.id] }
-                Surface(onClick = onSources, color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(12.dp), modifier = Modifier.padding(bottom = 12.dp)) {
-                    Row(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) { Icon(Icons.Outlined.CloudOff, null, tint = LocalLensColors.current.warning); Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(s["sourceIncomplete"] + incomplete.chainTitles())
-                        val details = reasons(failed.mapNotNull { it.error ?: it.warning }, s, state.preferences.privacy) + listOfNotNull(s["balanceKept"].takeIf { failed.any { it.error != null && it.at > 0 } }, s["balanceRetry"])
-                        Text(details.joinToString("\n"), style = MaterialTheme.typography.bodySmall)
-                        Text(s["sourceOpen"], color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
-                    } }
-                }
-            }
-            if (!preview && state.priceError != null) item { Notice(s["priceError"] + "\n" + s.explain(state.priceError), Icons.Outlined.CloudOff) }
+            item { HomeProblems(state, s, preview, onSources) }
             val slices = if (state.preferences.privacy) emptyList() else allocation(state)
             if (slices.size > 1) item { AllocationCard(slices, s, onAllocation) }
             item { ChainChips(chain, s) { chain = it } }
@@ -353,11 +334,11 @@ private fun inCurrency(value: BigDecimal, state: PortfolioState): String {
         Column(Modifier.clickable(enabled = !preview, role = Role.Button, onClickLabel = s["historyTitle"], onClick = onHistory).padding(20.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(s[if (state.valuationComplete || !state.hasKnownValuation) "walletEstimate" else "walletPartial"], color = colors.heroMuted)
             // A smaller unit keeps six-figure totals on one line inside the card.
-            Text(when { privacy -> AnnotatedString("••••"); !state.hasKnownValuation -> AnnotatedString("—"); twd && rate != null -> AnnotatedString(formatTwd(state.total, rate)); else -> buildAnnotatedString { append(money(state.total)); withStyle(SpanStyle(fontSize = 18.sp)) { append(" USDT") } } }, style = MaterialTheme.typography.headlineLarge)
-            if (twd && !privacy) Text(if (rate == null) s["twdUnavailable"] else (if (state.hasKnownValuation) money(state.total) + " USDT · " else "") + "1 USDT = NT$ " + quantity(rate.price), style = MaterialTheme.typography.bodyMedium)
+            FitText(when { privacy -> AnnotatedString("••••"); !state.hasKnownValuation -> AnnotatedString("—"); twd && rate != null -> AnnotatedString(formatTwd(state.total, rate)); else -> buildAnnotatedString { append(money(state.total)); withStyle(SpanStyle(fontSize = 18.sp)) { append(" USDT") } } }, style = MaterialTheme.typography.headlineLarge)
+            if (twd && !privacy) FitText(if (rate == null) s["twdUnavailable"] else (if (state.hasKnownValuation) money(state.total) + " USDT · " else "") + "1 USDT = NT$ " + quantity(rate.price), style = MaterialTheme.typography.bodyMedium)
             if (!privacy) portfolioDayChange(state)?.let { change ->
                 val sign = when (change.amount.signum()) { 1 -> "+"; -1 -> "−"; else -> "" }
-                Text(buildAnnotatedString { withStyle(SpanStyle(color = moveColor(change.percent, state.preferences.redUp, hero = true), fontWeight = FontWeight.SemiBold)) { append(signedPercent(change.percent)) }; append("  " + sign + inCurrency(change.amount.abs(), state)); withStyle(SpanStyle(color = colors.heroMuted)) { append(" · " + s["dayChange"]) } }, style = MaterialTheme.typography.bodyMedium)
+                FitText(buildAnnotatedString { withStyle(SpanStyle(color = moveColor(change.percent, state.preferences.redUp, hero = true), fontWeight = FontWeight.SemiBold)) { append(signedPercent(change.percent)) }; append("  " + sign + inCurrency(change.amount.abs(), state)); withStyle(SpanStyle(color = colors.heroMuted)) { append(" · " + s["dayChange"]) } }, style = MaterialTheme.typography.bodyMedium)
             }
             if (!preview) Text(s["balanceAt"] + " " + timestamp(balanceAt) + " · " + s["priceAt"] + " " + timestamp(state.updatedAt), style = MaterialTheme.typography.bodySmall, color = colors.heroMuted)
             if (state.accounts.any { it.watchOnly } && !state.preferences.countWatched) Text(s["watchExcluded"], style = MaterialTheme.typography.bodySmall, color = colors.heroMuted)
@@ -368,10 +349,10 @@ private fun inCurrency(value: BigDecimal, state: PortfolioState): String {
 
 @Composable private fun AssetScreen(asset: Asset, state: PortfolioState, s: Strings, preview: Boolean, onClose: () -> Unit, onSend: () -> Unit, onReceive: () -> Unit, onHide: () -> Unit, onReceipt: (Receipt) -> Unit, onTransfer: (TransferRecord) -> Unit) {
     val privacy = state.preferences.privacy; val account = state.accounts.find { it.id == asset.accountId }
-    TransferWindow(asset.symbol + stakingLabel(asset, s), s, false, onClose) {
+    TransferWindow(tokenLabel(asset.symbol, s) + stakingLabel(asset, s), s, false, onClose) {
         Column {
-            Text(if (privacy) "••••" else if (!asset.balanceKnown) state.missingBalance(asset.accountId, s) else quantity(asset.quantity) + " " + asset.symbol, style = MaterialTheme.typography.headlineSmall)
-            assetValue(asset, state)?.let { Text("≈ $it", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            FitText(if (privacy) "••••" else if (!asset.balanceKnown) state.missingBalance(asset.accountId, s) else quantity(asset.quantity) + " " + tokenLabel(asset.symbol, s), style = MaterialTheme.typography.headlineSmall)
+            assetValue(asset, state)?.let { FitText("≈ $it", color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
         if (asset.isStaking) Notice(s["stakingHint"], Icons.Outlined.Info)
         else if (!preview) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -414,7 +395,7 @@ private fun inCurrency(value: BigDecimal, state: PortfolioState): String {
     val account = state.accounts.find { it.id == r.accountId }?.name?.takeIf { state.accounts.count { a -> a.chain == r.chain } > 1 }
     ListRow(s["received"] + " " + r.symbol, listOfNotNull(s["unverified"].takeIf { !r.verified }, r.chain.title.takeIf { r.contract != null }, account, receivedAt(r.at)).joinToString(" · "), onClick, { if (r.verified) Coin(r.symbol, r.chain) else UnknownCoin() }, if (state.preferences.privacy) "••••" else "+" + groupDigits(shortQuantity(BigDecimal(r.amount))), alert = !r.verified)
 }
-@Composable private fun Activity(state: PortfolioState, s: Strings, modifier: Modifier, kind: String, onKind: (String) -> Unit, chain: String?, onChain: (String?) -> Unit, onSources: () -> Unit, onReceipt: (Receipt) -> Unit, onOpen: (TransferRecord) -> Unit) {
+@Composable private fun Activity(state: PortfolioState, s: Strings, preview: Boolean, modifier: Modifier, kind: String, onKind: (String) -> Unit, chain: String?, onChain: (String?) -> Unit, onSources: () -> Unit, onReceipt: (Receipt) -> Unit, onOpen: (TransferRecord) -> Unit) {
     var unverified by rememberSaveable { mutableStateOf(false) }
     val sent = if (kind == "received") emptyList() else state.transfers.filter { chain == null || it.chain.name == chain }
     val accounts = state.accounts.filter { chain == null || it.chain.name == chain }
@@ -435,7 +416,7 @@ private fun inCurrency(value: BigDecimal, state: PortfolioState): String {
             if (keyNeeded) item { Surface(onClick = onSources, color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(12.dp), modifier = Modifier.padding(vertical = 8.dp)) {
                 Row(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) { Icon(Icons.Outlined.Key, null, tint = LocalLensColors.current.warning); Column { Text(s["receiptKeyNeeded"]); Text(s["receiptKeyOpen"], color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge) } }
             } }
-            if (failed.isNotEmpty()) item { Box(Modifier.padding(vertical = 8.dp)) { Notice((listOf(s["receiptError"] + failed.chainTitles()) + reasons(failed.mapNotNull { state.receipts[it.id]?.error }, s, state.preferences.privacy) + s["receiptRetry"]).joinToString("\n"), Icons.Outlined.CloudOff) } }
+            if (failed.isNotEmpty()) item { Box(Modifier.padding(vertical = 8.dp)) { FailureNotice(s["receiptError"] + failed.chainTitles(), failed.mapNotNull { state.receipts[it.id]?.error }, s["receiptRetry"], s, state.preferences.privacy) } }
             val visibleWork = working.filter { receiptsAvailable(it.chain, state.preferences) }
             if (visibleWork.isNotEmpty()) item { LoadingLine(s["receiptLoading"] + visibleWork.chainTitles()) }
             if (unchecked) item { Text(s["receiptNotChecked"], Modifier.padding(vertical = 8.dp)) }
@@ -444,7 +425,7 @@ private fun inCurrency(value: BigDecimal, state: PortfolioState): String {
         if (kind != "received") {
             val errors = sent.filter { it.status in unresolved }.mapNotNull { state.transferErrors[it.txid] }
             if (state.transferWork) item { LoadingLine(s["transferLoading"]) }
-            else if (errors.isNotEmpty()) item { Box(Modifier.padding(vertical = 8.dp)) { Notice((listOf(s["transferError"]) + reasons(errors, s, state.preferences.privacy)).joinToString("\n"), Icons.Outlined.CloudOff) } }
+            else if (errors.isNotEmpty()) item { Box(Modifier.padding(vertical = 8.dp)) { FailureNotice(s["transferError"], errors, null, s, state.preferences.privacy) } }
         }
         if (rows.isEmpty() && settled) item { Text(s[if (kind == "received") "receiptEmpty" else "activityEmpty"], Modifier.padding(vertical = 24.dp)) }
         items(rows, key = { if (it is Receipt) it.id else (it as TransferRecord).txid }) { r -> if (r is Receipt) ReceiptRow(r, state, s) { onReceipt(r) } else if (r is TransferRecord) TransferRow(r, s, state.preferences.privacy) { onOpen(r) } }
@@ -453,10 +434,10 @@ private fun inCurrency(value: BigDecimal, state: PortfolioState): String {
         item { Text(s[if (kind == "received") "receiptHint" else if (kind == "sent") "sentHint" else "activityHint"], Modifier.padding(vertical = 16.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
 }
-@Composable private fun ReceiptDetail(r: Receipt, state: PortfolioState, s: Strings, onClose: () -> Unit) {
+@Composable private fun ReceiptDetail(r: Receipt, state: PortfolioState, s: Strings, preview: Boolean, onClose: () -> Unit) {
     val clipboard = LocalClipboardManager.current; val uri = LocalUriHandler.current; var copied by remember { mutableStateOf(false) }
     TransferWindow(s["received"] + " " + r.symbol, s, false, onClose) {
-        Column { Text(if (state.preferences.privacy) "••••" else "+${groupDigits(r.amount)} ${r.symbol}", style = MaterialTheme.typography.headlineSmall); Text(s["shortCONFIRMED"], color = LocalLensColors.current.success) }
+        Column { FitText(if (state.preferences.privacy) "••••" else "+${groupDigits(r.amount)} ${r.symbol}", style = MaterialTheme.typography.headlineSmall); Text(s["shortCONFIRMED"], color = LocalLensColors.current.success) }
         if (!r.verified) Notice(s["unverifiedHint"], Icons.Outlined.WarningAmber)
         Column { DetailLine(s["receivedAt"], receivedAt(r.at)); DetailLine(s["network"], r.chain.title + " · Mainnet"); DetailLine(s["accounts"], state.accounts.find { it.id == r.accountId }?.name.orEmpty()) }
         Text(s["sender"], style = MaterialTheme.typography.labelLarge)
@@ -477,7 +458,7 @@ private fun inCurrency(value: BigDecimal, state: PortfolioState): String {
 @Composable private fun TransferDetail(r: TransferRecord, s: Strings, privacy: Boolean, onClose: () -> Unit) {
     val clipboard = LocalClipboardManager.current; val uri = LocalUriHandler.current; var copied by remember { mutableStateOf(false) }
     TransferWindow(s["send"] + " " + r.symbol, s, false, onClose) {
-        Column { Text(if (privacy) "••••" else "−${groupDigits(r.amount)} ${r.symbol}", style = MaterialTheme.typography.headlineSmall); Text(s["tx" + r.status.name], color = when (r.status) { TransferStatus.FAILED -> MaterialTheme.colorScheme.error; TransferStatus.CONFIRMED -> LocalLensColors.current.success; else -> LocalLensColors.current.warning }) }
+        Column { FitText(if (privacy) "••••" else "−${groupDigits(r.amount)} ${r.symbol}", style = MaterialTheme.typography.headlineSmall); Text(s["tx" + r.status.name], color = when (r.status) { TransferStatus.FAILED -> MaterialTheme.colorScheme.error; TransferStatus.CONFIRMED -> LocalLensColors.current.success; else -> LocalLensColors.current.warning }) }
         if (r.status in unresolved) Notice(s["doNotResend"], Icons.Outlined.HourglassTop)
         r.error?.let { Text(s.explain(it), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
         Column { DetailLine(s["sentAt"], timestamp(r.createdAt)); DetailLine(s["network"], r.chain.title + " · Mainnet") }
@@ -494,7 +475,7 @@ internal fun explorerUrl(chain: Chain, txid: String) = when (chain) { Chain.BTC 
 
 @Composable private fun Accounts(state: PortfolioState, s: Strings, modifier: Modifier, onAdd: () -> Unit, onOpen: (Account) -> Unit) {
     LazyColumn(modifier, contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp)) {
-        if (state.accounts.isEmpty()) item { Text(s["accountEmpty"], Modifier.padding(vertical = 24.dp)) }
+        if (state.accounts.isEmpty()) item { EmptyAccounts(s, onAdd) }
         items(state.accounts, key = { it.id }) { a ->
             val snap = state.snapshots[a.id]; val stage = state.balanceWork[a.id]; val problem = stage != BalanceStage.MAIN && (snap?.error != null || snap?.warning != null)
             val status = when { stage == BalanceStage.MAIN -> s["balanceLoading"]; problem -> s["accountPartial"]; (snap?.at ?: 0L) == 0L -> s["unknownBalance"]; else -> s["balanceAt"] + " " + timestamp(snap?.at) }
@@ -503,7 +484,7 @@ internal fun explorerUrl(chain: Chain, txid: String) = when (chain) { Chain.BTC 
         item { Button(onClick = onAdd, modifier = Modifier.padding(vertical = 20.dp).then(primaryButton)) { Icon(Icons.Outlined.Add, null); Spacer(Modifier.width(8.dp)); Text(s["addAccount"]) } }
     }
 }
-@Composable private fun AccountScreen(a: Account, state: PortfolioState, s: Strings, onClose: () -> Unit, onReceive: () -> Unit, onRename: (String) -> Unit, onRemove: () -> Unit) {
+@Composable private fun AccountScreen(a: Account, state: PortfolioState, s: Strings, preview: Boolean, onClose: () -> Unit, onReceive: () -> Unit, onRename: (String) -> Unit, onRemove: () -> Unit) {
     val clipboard = LocalClipboardManager.current; var copied by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }; var removing by remember { mutableStateOf(false) }; val snap = state.snapshots[a.id]
     TransferWindow(a.name, s, false, onClose) {
@@ -518,14 +499,7 @@ internal fun explorerUrl(chain: Chain, txid: String) = when (chain) { Chain.BTC 
         TextButton(onClick = { renaming = true }, modifier = primaryButton) { Text(s["rename"]) }
         TextButton(onClick = { removing = true }, enabled = !state.busy, modifier = primaryButton) { Text(s["remove"], color = MaterialTheme.colorScheme.error) }
         // Changes height while reading, so it stays below: above, it would move "remove" under a finger aiming at "rename".
-        val stage = state.balanceWork[a.id]
-        if (stage == BalanceStage.MAIN) LoadingLine(s["balanceLoading"]) else {
-            snap?.error?.let { Notice(s["syncError"] + "\n" + s.explain(it), Icons.Outlined.CloudOff) }
-            snap?.warning?.let { Notice(s["partialSync"] + "\n" + s.explain(it), Icons.Outlined.Info) }
-            if (stage == BalanceStage.TOKENS) Notice(s["tokensLoading"] + a.chain.title, Icons.Outlined.HourglassTop)
-            else snap?.minor?.let { Notice(if (snap.tokensUnread) s.explain(it) else s["minorTokens"] + "\n" + s.explain(it), Icons.Outlined.Info) }
-        }
-        if (snap?.scanLimited == true) Notice(s["scanLimited"], Icons.Outlined.Info)
+        AccountProblems(a, state, s)
     }
     if (renaming) { var name by remember { mutableStateOf(a.name) }
         AlertDialog(onDismissRequest = { renaming = false }, title = { Text(s["rename"]) }, text = { OutlinedTextField(name, { name = it.take(60) }, singleLine = true) },
@@ -674,15 +648,6 @@ internal fun explorerUrl(chain: Chain, txid: String) = when (chain) { Chain.BTC 
 @Composable private fun KeyValue(key: String, value: String) { Column(verticalArrangement = Arrangement.spacedBy(4.dp)) { Text(key, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant); Text(value, fontFamily = FontFamily.Monospace) } }
 @Composable internal fun Notice(text: String, icon: androidx.compose.ui.graphics.vector.ImageVector) {
     Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(12.dp)) { Row(Modifier.fillMaxWidth().padding(16.dp).semantics { liveRegion = LiveRegionMode.Polite }, horizontalArrangement = Arrangement.spacedBy(12.dp)) { Icon(icon, null, Modifier.size(20.dp)); Text(text, style = MaterialTheme.typography.bodyMedium) } }
-}
-fun demoState(): PortfolioState {
-    val now = 1790964000000L
-    val accounts = Chain.entries.map { Account("demo-${it.name}", "${it.title} 1", it, it.path(0), "DEMO", "DEMO · ${it.title}", now) }
-    val amounts = listOf("0.125", "1.84", "2400", "850")
-    val prices = listOf("62000", "2400", "0.15", "0.36")
-    val snapshots = accounts.mapIndexed { i, a -> a.id to AccountSnapshot(listOf(Asset("${a.id}:native", a.id, a.chain, a.chain.symbol, a.chain.title, BigDecimal(amounts[i]), quote = Quote(BigDecimal(prices[i]), QuoteState.LIVE, now))), at = now) }.toMap()
-    val opens = mapOf("BTC" to "61000", "ETH" to "2440", "TRX" to "0.148", "ADA" to "0.36").mapValues { DayOpen(BigDecimal(it.value), now) }
-    return PortfolioState(accounts, snapshots, updatedAt = now, dayOpens = opens)
 }
 @Preview(showBackground = true, widthDp = 390, heightDp = 844)
 @Composable
