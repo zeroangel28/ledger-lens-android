@@ -61,6 +61,10 @@ class PreviewModeUiTest {
             compose.onAllNodesWithText(label).assertCountEquals(2); absent("複製交易 ID", "瀏覽器查看", "Mainnet"); back()
         }
     }
+    @Test fun theDemoAllocationIsLabelledToo() {
+        open(); preview(); scrollTo("資產佔比").performClick(); compose.onNodeWithText("沒有報價的資產不列入", substring = true).assertExists()
+        compose.onAllNodesWithText(label).assertCountEquals(2).onLast().assertIsDisplayed()
+    }
     @Test fun leavingFromAnyPageRemovesAllDemoData() {
         open()
         for (page in listOf("資產", "活動", "帳戶")) {
@@ -116,6 +120,12 @@ class PreviewModeUiTest {
         fun failed(at: Long) { state = PortfolioState(listOf(real), receipts = mapOf("r" to ReceiptLog(at = at, attemptedAt = 2, error = "Connection reset"))) }
         open(); compose.runOnIdle { failed(0) }; tab("活動"); scrollTo("收款紀錄沒有更新：Bitcoin").assertIsDisplayed(); scrollTo(retry).assertExists(); absent(kept)
         compose.runOnIdle { failed(1) }; scrollTo(kept).assertExists(); scrollTo(retry).assertExists()
+    }
+    @Test fun aReceivedTokenWithoutANameIsNamedInItsDetails() {
+        val tron = Account("t", "TRON 1", Chain.TRON, "", "", "TReal", watchOnly = true)
+        open(); compose.runOnIdle { state = PortfolioState(listOf(tron), receipts = mapOf("t" to ReceiptLog(listOf(Receipt("tx", "t", Chain.TRON, "\u3164", "7", 1, "TPayer", "TNameless")), 1, 1))) }
+        tab("活動"); scrollTo("顯示未驗證代幣（1）").performClick(); scrollTo("收到 未命名代幣").performClick()
+        compose.onNodeWithText("+7 未命名代幣").assertIsDisplayed(); compose.onAllNodesWithText("收到 未命名代幣").assertCountEquals(2)
     }
     private fun chainFiltersAreFullyVisible(scale: Float) {
         open(scale = scale); preview()

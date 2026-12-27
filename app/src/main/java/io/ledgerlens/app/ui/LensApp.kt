@@ -172,7 +172,10 @@ private const val SETTINGS = 2
     if (historyOpen) ModalBottomSheet(onDismissRequest = { historyOpen = false }) {
         Column(Modifier.padding(16.dp).verticalScroll(rememberScrollState())) { HistoryChartCard(history, state.preferences.privacy, s, onHistory) }
     }
-    if (allocationOpen) ModalBottomSheet(onDismissRequest = { allocationOpen = false }) { AllocationSheet(shown, s) }
+    if (allocationOpen) ModalBottomSheet(onDismissRequest = { allocationOpen = false }) {
+        if (previewing) Box(Modifier.padding(horizontal = 24.dp).padding(bottom = 16.dp)) { Notice(s["demoNotice"], Icons.Outlined.Info) }
+        AllocationSheet(shown, s)
+    }
     shown.assets.find { it.id == assetId }?.let { asset ->
         AssetScreen(asset, shown, s, previewing, { assetId = null }, { onSend(asset.id) }, { openReceive(asset) }, { onHide(asset.id) }, { receiptId = it.id }) { txid = it.txid }
     }
@@ -443,8 +446,8 @@ private fun inCurrency(value: BigDecimal, state: PortfolioState): String {
 }
 @Composable private fun ReceiptDetail(r: Receipt, state: PortfolioState, s: Strings, preview: Boolean, onClose: () -> Unit) {
     val clipboard = LocalClipboardManager.current; val uri = LocalUriHandler.current; var copied by remember { mutableStateOf(false) }
-    TransferWindow(s["received"] + " " + r.symbol, s, false, onClose) {
-        Column { FitText(if (state.preferences.privacy) "••••" else "+${groupDigits(r.amount)} ${r.symbol}", style = MaterialTheme.typography.headlineSmall); Text(s["shortCONFIRMED"], color = LocalLensColors.current.success) }
+    TransferWindow(s["received"] + " " + tokenLabel(r.symbol, s), s, false, onClose) {
+        Column { FitText(if (state.preferences.privacy) "••••" else "+${groupDigits(r.amount)} ${tokenLabel(r.symbol, s)}", style = MaterialTheme.typography.headlineSmall); Text(s["shortCONFIRMED"], color = LocalLensColors.current.success) }
         if (preview) Notice(s["demoNotice"], Icons.Outlined.Info)
         if (!r.verified) Notice(s["unverifiedHint"], Icons.Outlined.WarningAmber)
         Column { DetailLine(s["receivedAt"], receivedAt(r.at)); DetailLine(s["network"], r.chain.title); DetailLine(s["accounts"], state.accounts.find { it.id == r.accountId }?.name.orEmpty()) }
