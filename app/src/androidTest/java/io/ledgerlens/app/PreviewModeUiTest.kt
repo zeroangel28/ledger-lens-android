@@ -111,6 +111,12 @@ class PreviewModeUiTest {
         tab("資產"); preview(); for (page in listOf("活動", "帳戶")) { tab(page); compose.onNodeWithText(label).assertIsDisplayed(); compose.onNodeWithText(exit).assertIsDisplayed() }
         compose.onNodeWithText(exit).performClick(); absent(label)
     }
+    @Test fun aFailedPaymentQueryOnlyPromisesRecordsThatExist() {
+        val real = Account("r", "我的冷錢包", Chain.BTC, "", "", "bc1real", watchOnly = true); val kept = "先前查到的紀錄會保留"; val retry = "按右上角的更新圖示重試。"
+        fun failed(at: Long) { state = PortfolioState(listOf(real), receipts = mapOf("r" to ReceiptLog(at = at, attemptedAt = 2, error = "Connection reset"))) }
+        open(); compose.runOnIdle { failed(0) }; tab("活動"); scrollTo("收款紀錄沒有更新：Bitcoin").assertIsDisplayed(); scrollTo(retry).assertExists(); absent(kept)
+        compose.runOnIdle { failed(1) }; scrollTo(kept).assertExists(); scrollTo(retry).assertExists()
+    }
     private fun chainFiltersAreFullyVisible(scale: Float) {
         open(scale = scale); preview()
         for (page in listOf("資產", "活動")) {

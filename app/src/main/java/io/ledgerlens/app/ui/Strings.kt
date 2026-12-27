@@ -203,6 +203,7 @@ class Strings(private val language: String) {
             "reveal" to listOf("顯示金額", "显示金额", "Show amounts"),
             "accountEmpty" to listOf("還沒有從 Ledger 匯入的帳戶", "还没有从 Ledger 导入的账户", "No accounts imported from a Ledger yet"),
             "accountHint" to listOf("每條鏈、每個帳戶需分別匯入。匯入後不需持續連接 Ledger。", "每条链、每个账户需分别导入。导入后无需保持 Ledger 连接。", "Import each chain and account separately. Ledger can be disconnected after import."),
+            "newReceiptRetry" to listOf("按右上角的更新圖示重試。", "点击右上角的更新图标重试。", "Tap refresh at the top right to try again."),
             "newAccounts" to listOf("還沒有帳戶", "还没有账户", "No accounts yet"),
             "newPrepare" to listOf("從 Ledger 匯入前，請先準備：", "从 Ledger 导入前，请先准备：", "Before importing from a Ledger, have these ready:"),
             "newPrepareLedger" to listOf("已經設定好的 Ledger", "已经设置好的 Ledger", "A Ledger that is already set up"),

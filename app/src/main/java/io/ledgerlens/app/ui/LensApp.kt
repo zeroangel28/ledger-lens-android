@@ -420,7 +420,7 @@ private fun inCurrency(value: BigDecimal, state: PortfolioState): String {
             if (keyNeeded) item { Surface(onClick = onSources, color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(12.dp), modifier = Modifier.padding(vertical = 8.dp)) {
                 Row(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) { Icon(Icons.Outlined.Key, null, tint = LocalLensColors.current.warning); Column { Text(s["receiptKeyNeeded"]); Text(s["receiptKeyOpen"], color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge) } }
             } }
-            if (failed.isNotEmpty()) item { Box(Modifier.padding(vertical = 8.dp)) { FailureNotice(s["receiptError"] + failed.chainTitles(), failed.mapNotNull { state.receipts[it.id]?.error }, s["receiptRetry"], s, state.preferences.privacy) } }
+            if (failed.isNotEmpty()) item { Box(Modifier.padding(vertical = 8.dp)) { FailureNotice(s["receiptError"] + failed.chainTitles(), failed.mapNotNull { state.receipts[it.id]?.error }, s[if (failed.any { a -> state.receipts[a.id]?.let { it.at > 0 } == true }) "receiptRetry" else "newReceiptRetry"], s, state.preferences.privacy) } }
             val visibleWork = working.filter { receiptsAvailable(it.chain, state.preferences) }
             if (visibleWork.isNotEmpty()) item { LoadingLine(s["receiptLoading"] + visibleWork.chainTitles()) }
             if (unchecked) item { Text(s["receiptNotChecked"], Modifier.padding(vertical = 8.dp)) }
