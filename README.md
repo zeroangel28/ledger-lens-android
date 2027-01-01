@@ -4,7 +4,7 @@
 
 Kotlin / Jetpack Compose Android companion for **Ledger Flex**. Import public keys over USB or Bluetooth, then view Bitcoin, Ethereum, TRON and Cardano mainnet holdings without keeping the device connected. Prices come exclusively from **Binance Spot**, denominated in USDT.
 
-**Current version: 0.11.2.** See the [changelog](CHANGELOG.md) (Traditional Chinese). The portfolio chart offers 1W / 1M / 3M / 6M estimates. Opt-in one-hour price rise and fall notifications remain available. BTC/Cardano support new receiving addresses within an imported Ledger account. Supported sending assets: Native SegWit BTC, ETH, TRX, ADA, Ethereum USDT, TRON USDT and Cardano NIGHT. Private wallet keys and recovery phrases never leave Ledger. Physical Flex signing and address display over USB and BLE still need device validation; the supplied APK is a debug test build. This independent project is not affiliated with Ledger or Binance.
+**Current version: 0.12.0.** See the [changelog](CHANGELOG.md) (Traditional Chinese). The portfolio chart offers 1W / 1M / 3M / 6M estimates. Opt-in one-hour price rise and fall notifications remain available. BTC/Cardano support new receiving addresses within an imported Ledger account. Supported sending assets: Native SegWit BTC, ETH, TRX, ADA, Ethereum USDT, TRON USDT and Cardano NIGHT. Private wallet keys and recovery phrases never leave Ledger. Physical Flex signing and address display over USB and BLE still need device validation; the supplied APK is a debug test build. This independent project is not affiliated with Ledger or Binance.
 
 ## Features
 
@@ -14,15 +14,24 @@ Kotlin / Jetpack Compose Android companion for **Ledger Flex**. Import public ke
 - Hide zero quantities, zero values or individual assets; reveal manually hidden assets. Visibility filters never change the total.
 - Exact decimal arithmetic; tiny holdings are not hidden by display rounding.
 - Explicit balance/price timestamps, incomplete-data notices and retained last-known data on network failures.
-- The refresh button on the Portfolio tab updates prices and balances on every chain and can be used again after failures; provider rate limits still apply. The 30-second price updates do not scan holdings. Accounts that have never received a balance are queried once when the app opens. Preparing transfers and their first successful confirmation also refresh balances.
+- The refresh button on the Portfolio tab updates prices and balances on every chain and can be used again after failures; provider rate limits still apply. The 30-second price updates do not scan holdings. Accounts that have never received a balance are queried once when the app opens, and balances from an earlier day are updated once on the first opening of the day. Preparing transfers and their first successful confirmation also refresh balances.
 - Persistent 24-hour positive/negative Binance market cache; prices use batched requests every 30 seconds while foregrounded, plus manual refresh. Price updates remain independent of balance scans and transaction polling.
 - Opt-in rise and fall alerts for positive held, canonically mapped Binance Spot assets; default ±3%, selectable ±5%. Foreground checks use existing fresh quotes; optional WorkManager background checks run about every 15 minutes. Includes a labelled test notification and system-notification settings shortcut.
 - Historical estimate chart defaults to one month, with one week, three months and six months available. Uses fixed current quantities (including hidden holdings) times historical prices, missing prices valued at 0, date selection, accessible previous/next controls and a daily data table. This is an estimate, not actual historical holdings or investment profit/loss.
+- Daily record of what the wallet really held: one encrypted entry per day with quantities, values and, in TWD mode, the rate of that day. Recording starts with v0.12.0. Days without a balance update stay empty, and incomplete days are labelled.
+- Address book for recipients you have checked, and a warning when an address starts and ends like a known one but is not the same. Signing then needs a confirmation that the whole address was compared. No warning does not mean that an address is right: always compare it on the Ledger.
 - Receive with QR, copy/share and optional on-device verification of the selected address. BTC and Cardano can derive new receiving addresses from the imported public key, with encrypted address-index persistence and previous/next address navigation. Original addresses remain valid. Send with paste/QR, exact amounts or maximum, automatic fee reserve, phone review, Ledger approval and local signature verification before automatic broadcast.
 - Persisted pending/unknown/confirmed transaction history; network uncertainty never automatically causes another submission. Accounts with unresolved transfers cannot be removed or used to send again. A transfer that never reached the network stops blocking its account once its validity is over (TRON, Cardano) or while its nonce is still free (Ethereum); otherwise the user can unlock the account after 24 hours and a warning.
 - Asset rows show their Binance Spot unit price. Unavailable balances/quotes display as unknown rather than zero; partial totals are labelled.
 - Android Keystore AES-GCM encryption for public keys, cached holdings and API credentials; app backup disabled.
 - Clearly marked, offline demo mode for previewing the interface.
+
+## Changed in v0.12.0
+
+- The chart page can switch between the estimate and a daily record of real holdings. The estimate is unchanged and stays the default.
+- Recipients can be saved in an address book and picked when sending. The review page shows the name and the full address.
+- Addresses that imitate a known one by their first and last characters are pointed out, with both shown in full. Signing and saving need a confirmation first.
+- Balances from an earlier day are updated once when the app is first opened on a new day. A failed query is tried again after an hour at the earliest, when the app is opened again. This update never blocks sending; starting a transfer ends it.
 
 ## Changed in v0.11.2
 
@@ -146,9 +155,15 @@ Source layout: `ledger/` transports and public-data commands; `crypto/` public a
 
 ## Interface preview
 
-Offline **demo data**, not real balances or live market prices:
+Screens of v0.12.0 with offline **demo data**, not real balances, addresses or live market prices:
 
-<img src="docs/screenshots/02-portfolio-light-zh-TW.png" width="260" alt="Light Traditional Chinese demo portfolio" /> <img src="docs/screenshots/04-portfolio-dark-en.png" width="260" alt="Dark English demo portfolio" />
+| Portfolio (dark) | Portfolio (light, Traditional Chinese) | Daily record |
+|---|---|---|
+| <img src="docs/screenshots/04-portfolio-dark-en.png" width="260" alt="Dark English demo portfolio" /> | <img src="docs/screenshots/02-portfolio-light-zh-TW.png" width="260" alt="Light Traditional Chinese demo portfolio" /> | <img src="docs/screenshots/13-daily-record-en.png" width="260" alt="Daily record of holdings; days without an update stay empty" /> |
+
+| Address book while sending | Look-alike address warning |
+|---|---|
+| <img src="docs/screenshots/14-address-book-en.png" width="260" alt="Send page with saved recipients" /> | <img src="docs/screenshots/15-fake-address-en.png" width="260" alt="Review page warning about a look-alike address, with both addresses in full" /> |
 
 ## Protocol and API references
 

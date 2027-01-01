@@ -15,27 +15,37 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-class EncryptedStore(context: Context) {
-    private val file = AtomicFile(File(context.filesDir, "portfolio.enc"))
-    private fun key(): SecretKey {
+/** One file, AES-GCM with a key that never leaves the Android Keystore. */
+internal class EncryptedFile(context: Context, name: String) {
+    private val file = AtomicFile(File(context.filesDir, name))
+    // Two files share the key. Made twice, the second one would lock out whatever the first had written.
+    private fun key(): SecretKey = synchronized(keyLock) {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        return (store.getKey("ledger-lens-watch-only", null) as? SecretKey) ?: KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").run {
-            init(KeyGenParameterSpec.Builder("ledger-lens-watch-only", KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT).setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build()); generateKey()
+        (store.getKey(KEY_ALIAS, null) as? SecretKey) ?: KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").run {
+            init(KeyGenParameterSpec.Builder(KEY_ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT).setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build()); generateKey()
         }
     }
-    @Synchronized fun load(): PortfolioState {
-        if (!file.baseFile.exists()) return PortfolioState()
+    /** Null when nothing was saved yet. */
+    @Synchronized fun read(): JSONObject? {
+        if (!file.baseFile.exists()) return null
         val raw = file.readFully(); require(raw.size > 13)
         val size = raw[0].toInt() and 255; require(size == 12)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding"); cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, raw.copyOfRange(1, size + 1)))
-        return decode(JSONObject(cipher.doFinal(raw.copyOfRange(size + 1, raw.size)).toString(Charsets.UTF_8)))
+        return JSONObject(cipher.doFinal(raw.copyOfRange(size + 1, raw.size)).toString(Charsets.UTF_8))
     }
-    @Synchronized fun save(state: PortfolioState) {
+    @Synchronized fun write(json: JSONObject) {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding"); cipher.init(Cipher.ENCRYPT_MODE, key())
-        val data = byteArrayOf(cipher.iv.size.toByte()) + cipher.iv + cipher.doFinal(encode(state).toString().toByteArray(Charsets.UTF_8))
+        val data = byteArrayOf(cipher.iv.size.toByte()) + cipher.iv + cipher.doFinal(json.toString().toByteArray(Charsets.UTF_8))
         val out = file.startWrite()
         try { out.write(data); file.finishWrite(out) } catch (e: Exception) { file.failWrite(out); throw e }
     }
+    private companion object { const val KEY_ALIAS = "ledger-lens-watch-only"; val keyLock = Any() }
+}
+
+class EncryptedStore(context: Context) {
+    private val file = EncryptedFile(context, "portfolio.enc")
+    fun load(): PortfolioState = file.read()?.let(::decode) ?: PortfolioState()
+    fun save(state: PortfolioState) = file.write(encode(state))
     companion object {
         fun encode(s: PortfolioState): JSONObject {
             val accounts = JSONArray(s.accounts.map { a -> JSONObject().put("id", a.id).put("name", a.name).put("chain", a.chain.name).put("path", a.path).put("key", a.publicKey).put("address", a.address).put("at", a.importedAt).put("receiveIndex", a.receiveIndex).put("watchOnly", a.watchOnly).put("includedIn", a.includedIn) })
@@ -58,6 +68,7 @@ class EncryptedStore(context: Context) {
                 .put("tokenMeta", JSONObject().apply { s.tokenMeta.forEach { (id, m) -> put(id, JSONObject().put("symbol", m.symbol).put("name", m.name).put("decimals", m.decimals)) } })
                 .put("receipts", JSONObject().apply { s.receipts.forEach { (id, log) -> put(id, JSONObject().put("at", log.at).put("attemptedAt", log.attemptedAt).put("error", log.error).put("more", log.more)
                     .put("rows", JSONArray(log.rows.map { r -> JSONObject().put("txid", r.txid).put("chain", r.chain.name).put("symbol", r.symbol).put("amount", r.amount).put("at", r.at).put("sender", r.sender).put("contract", r.contract) }))) } })
+                .put("contacts", JSONArray(s.contacts.map { c -> JSONObject().put("id", c.id).put("name", c.name).put("chain", c.chain.name).put("address", c.address).put("at", c.addedAt) }))
                 .apply { s.twdRate?.let { put("twdRate", JSONObject().put("price", it.price.toPlainString()).put("at", it.at)) } }
         }
         fun decode(root: JSONObject): PortfolioState {
@@ -92,7 +103,8 @@ class EncryptedStore(context: Context) {
                     Receipt(r.getString("txid"), id, Chain.valueOf(r.getString("chain")), r.getString("symbol"), BigDecimal(r.getString("amount")).toPlainString(), r.getLong("at"), r.optString("sender").takeIf { it.isNotEmpty() }, r.optString("contract").takeIf { it.isNotEmpty() })
                 } }, log.getLong("at"), log.getLong("attemptedAt"), log.optString("error").takeIf { it.isNotEmpty() }, log.optBoolean("more"))
             } } }.getOrNull().orEmpty()
-            return PortfolioState(accounts, snapshots, preferences, updatedAt = if (root.isNull("updated")) null else root.getLong("updated"), spotMarkets = markets, transfers = transfers, watchlist = watchlist,
+            val contacts = root.optJSONArray("contacts")?.let { rows -> (0 until rows.length()).map { rows.getJSONObject(it).let { c -> Contact(c.getString("id"), c.getString("name"), Chain.valueOf(c.getString("chain")), c.getString("address"), c.getLong("at")) } } }.orEmpty()
+            return PortfolioState(accounts, snapshots, preferences, contacts = contacts, updatedAt = if (root.isNull("updated")) null else root.getLong("updated"), spotMarkets = markets, transfers = transfers, watchlist = watchlist,
                 twdRate = root.optJSONObject("twdRate")?.let { Quote(BigDecimal(it.getString("price")), QuoteState.STALE, it.getLong("at")) },
                 tokenMeta = root.optJSONObject("tokenMeta")?.let { rows -> rows.keys().asSequence().associateWith { id -> rows.getJSONObject(id).let { TokenMeta(it.getString("symbol"), it.getString("name"), it.getInt("decimals")) } }.filterValues { it.decimals in 0..255 } }.orEmpty(), receipts = receipts)
         }

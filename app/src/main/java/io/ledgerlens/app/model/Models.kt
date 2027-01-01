@@ -47,10 +47,14 @@ data class PortfolioState(val accounts: List<Account> = emptyList(), val snapsho
     /** Accounts being queried right now. Nothing from here on is saved, so nothing looks busy after a restart. */
     val balanceWork: Map<String, BalanceStage> = emptyMap(), val receiptWork: Set<String> = emptySet(),
     /** A status query the user asked for, and why it failed by transaction ID. Automatic queries stay silent. */
-    val transferWork: Boolean = false, val transferErrors: Map<String, String> = emptyMap()
+    val transferWork: Boolean = false, val transferErrors: Map<String, String> = emptyMap(),
+    /** Accounts whose balance job the app started by itself. Sending does not wait for these, it ends them. */
+    val yielding: Set<String> = emptySet(),
+    /** Saved, unlike the rows above. */
+    val contacts: List<Contact> = emptyList()
 ) {
-    /** Sending waits for every balance job, including token names. */
-    val sendLocked get() = busy || balanceWork.isNotEmpty()
+    /** Sending waits for every balance job that was asked for, including token names. */
+    val sendLocked get() = busy || balanceWork.keys.any { it !in yielding }
     /** A new account counts from the moment it is listed: the app asks for its first balance by itself, at the latest when it is opened again. */
     fun readingBalance(accountId: String) = balanceWork[accountId] == BalanceStage.MAIN || snapshots[accountId].let { it == null || it.at == 0L && it.lastAttemptAt == 0L && it.error == null }
     val assets get() = accounts.flatMap { snapshots[it.id]?.assets.orEmpty() }

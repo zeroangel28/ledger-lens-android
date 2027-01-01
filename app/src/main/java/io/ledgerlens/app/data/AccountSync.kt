@@ -37,11 +37,12 @@ class BalanceSync(
     private val jobs = mutableMapOf<String, Job>()
     private val chains = chainLocks()
 
-    /** [afterMain] receives the rows that the main balances added. Accounts still waiting for theirs are left alone. */
-    fun start(accounts: List<Account>, afterMain: suspend (List<Asset>) -> Unit = {}) {
+    /** [afterMain] receives the rows that the main balances added. Accounts still waiting for theirs are left alone. [automatic] jobs may be ended by [cancel] when the user wants to send; asked for again by the user, a running one counts as theirs. */
+    fun start(accounts: List<Account>, automatic: Boolean = false, afterMain: suspend (List<Asset>) -> Unit = {}) {
         val targets = accounts.filter { state.value.balanceWork[it.id] != BalanceStage.MAIN }; val since = System.nanoTime()
         for (a in targets) jobs.remove(a.id)?.cancel()
         state.update { s -> s.copy(balanceWork = s.balanceWork + targets.associate { it.id to BalanceStage.MAIN },
+            yielding = if (automatic) s.yielding + targets.map { it.id } else s.yielding - accounts.map { it.id }.toSet(),
             snapshots = s.snapshots + targets.filter { s.snapshots[it.id]?.assets.isNullOrEmpty() }.associate {
                 it.id to (s.snapshots[it.id] ?: AccountSnapshot(emptyList(), at = 0)).copy(assets = listOf(nativePlaceholder(it)), complete = false)
             }) }

@@ -87,6 +87,7 @@ class MainActivity: ComponentActivity() {
             val transfer by model.transfer.collectAsStateWithLifecycle()
             val priceAlerts by model.priceAlerts.collectAsStateWithLifecycle()
             val history by model.history.collectAsStateWithLifecycle()
+            val records by model.records.collectAsStateWithLifecycle()
             val backgroundHealth by model.backgroundHealth.collectAsStateWithLifecycle()
             val locked by model.locked.collectAsStateWithLifecycle()
             val wizard by model.wizard.collectAsStateWithLifecycle()
@@ -110,7 +111,7 @@ class MainActivity: ComponentActivity() {
                     onBatterySettings = { openBackgroundSettings(false) }, onBatteryOptimizationSettings = { openBackgroundSettings(true) },
                     onBackgroundTest = { withNotifications(model::scheduleBackgroundTest) },
                     onMarketOpened = model::openMarket, wizard = wizard, sources = sources,
-                    features = FeatureActions(model::openWizard, model::closeWizard, model::toggleWizardChain, model::startWizard, model::readWizardChain, model::skipWizardChain, model::watchAddress, model::renameAccount, model::checkSources, model::refreshReceipts, model::unlockTransfer))
+                    features = FeatureActions(model::openWizard, model::closeWizard, model::toggleWizardChain, model::startWizard, model::readWizardChain, model::skipWizardChain, model::watchAddress, model::renameAccount, model::checkSources, model::refreshReceipts, model::unlockTransfer, model::saveContact, model::renameContact, model::deleteContact, model::deleteRecords), records = records)
                 }
             }
         }

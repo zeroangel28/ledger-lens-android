@@ -98,12 +98,15 @@ private fun number(n: BigDecimal) = n.stripTrailingZeros().toPlainString()
 }
 
 @Composable fun SendScreen(form: TransferUi, asset: Asset, account: Account, s: Strings, connection: String?, onClose: () -> Unit, onConnect: () -> Unit,
-    onEdit: (String, String, Boolean) -> Unit, onScan: () -> Unit, onPrepare: () -> Unit, onConfirm: () -> Unit, newRecipient: Boolean = false, privacy: Boolean = false, onActivity: () -> Unit = onClose) {
+    onEdit: (String, String, Boolean) -> Unit, onScan: () -> Unit, onPrepare: () -> Unit, onConfirm: () -> Unit, newRecipient: Boolean = false, privacy: Boolean = false, onActivity: () -> Unit = onClose,
+    contacts: List<Contact> = emptyList(), contact: Contact? = null, similar: KnownAddress? = null, onSaveContact: () -> Unit = {}) {
     val clipboard = LocalClipboardManager.current
     var amountStep by rememberSaveable(asset.id) { mutableStateOf(false) }
     val draft = form.draft; val signing = form.working && draft != null
     // "Maximum" is the balance itself. It stays covered in private mode, but nothing can be signed before the amount has been seen.
     var uncovered by rememberSaveable(draft?.expiresAt) { mutableStateOf(false) }; val covered = privacy && form.maximum && !signing && !uncovered
+    // Asked again for every new estimate. Without this tick an address that looks like another one is never signed for.
+    var compared by rememberSaveable(draft?.recipient, draft?.expiresAt) { mutableStateOf(false) }
     val big = Modifier.fillMaxWidth().heightIn(min = 52.dp)
     val back = { when { form.stage == "submitted" -> onClose(); draft != null -> onEdit(form.recipient, form.amount, form.maximum); amountStep -> amountStep = false; else -> onClose() } }
     TransferWindow(s[when { signing -> "signTitle"; draft != null -> "reviewTransaction"; else -> "send" }] + if (draft == null) " " + asset.symbol else "", s, form.working, back) {
@@ -119,11 +122,13 @@ private fun number(n: BigDecimal) = n.stripTrailingZeros().toPlainString()
             draft != null -> {
                 Text((if (covered) "••••" else number(draft.amount)) + " " + draft.symbol, style = MaterialTheme.typography.headlineMedium)
                 Text(s["recipient"], style = MaterialTheme.typography.labelLarge)
+                contact?.let { Text(it.name, style = MaterialTheme.typography.titleMedium) }
                 Text(draft.recipient, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodyLarge)
                 if (signing) {
                     Text(s["signCompare"], style = MaterialTheme.typography.titleMedium)
                     Text(s["signAfter"].format(draft.chain.title), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 } else {
+                    similar?.let { LookalikeWarning(draft.recipient, it, s); ComparedCheck(compared, s) { value -> compared = value } }
                     if (newRecipient) Notice(s["newRecipient"], Icons.Outlined.Info)
                     val native = asset.contract == null
                     Column {
@@ -140,17 +145,20 @@ private fun number(n: BigDecimal) = n.stripTrailingZeros().toPlainString()
                 if (covered) {
                     Text(s["coveredHint"], color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Button(onClick = { uncovered = true }, modifier = big) { Icon(Icons.Outlined.Visibility, null); Spacer(Modifier.width(8.dp)); Text(s["uncover"]) }
-                } else Button(onClick = onConfirm, enabled = !form.working && connection != null, modifier = big) { Icon(Icons.Outlined.Security, null); Spacer(Modifier.width(8.dp)); Text(s["confirmOnLedger"]) }
+                } else Button(onClick = onConfirm, enabled = !form.working && connection != null && (similar == null || compared), modifier = big) { Icon(Icons.Outlined.Security, null); Spacer(Modifier.width(8.dp)); Text(s["confirmOnLedger"]) }
                 if (!signing) TextButton(onClick = { onEdit(form.recipient, form.amount, form.maximum) }, modifier = big) { Text(s["edit"]) }
             }
             !amountStep -> {
-                OutlinedTextField(form.recipient, { onEdit(it, form.amount, form.maximum) }, label = { Text(s["recipient"] + " · " + asset.chain.title) }, modifier = Modifier.fillMaxWidth(), minLines = 2, maxLines = 4)
+                OutlinedTextField(form.recipient, { onEdit(it, form.amount, form.maximum) }, label = { Text(s["recipient"] + " · " + asset.chain.title) }, supportingText = contact?.let { { Text(s["bookIs"].format(it.name)) } }, modifier = Modifier.fillMaxWidth(), minLines = 2, maxLines = 4)
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     OutlinedButton(onClick = onScan, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) { Icon(Icons.Outlined.QrCodeScanner, null); Spacer(Modifier.width(8.dp)); Text(s["scanQr"]) }
                     OutlinedButton(onClick = { onEdit(clipboard.getText()?.text.orEmpty().trim(), form.amount, form.maximum) }, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) { Text(s["paste"]) }
                 }
+                similar?.let { LookalikeWarning(form.recipient, it, s) }
                 Text(s["networkMustMatch"].format(asset.chain.title), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Button(onClick = { amountStep = true }, enabled = form.recipient.isNotBlank(), modifier = big) { Text(s["wizStart"]) }
+                if (contact == null && form.recipient.length > 20) TextButton(onClick = onSaveContact, modifier = big) { Text(s["bookSave"]) }
+                if (contacts.isNotEmpty()) Column { Text(s["setBook"], style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant); contacts.forEach { c -> ContactRow(c, false) { onEdit(c.address, form.amount, form.maximum) } } }
             }
             else -> {
                 val typed = form.amount.toBigDecimalOrNull()

@@ -43,6 +43,9 @@ class PortfolioViewModel(app: Application): AndroidViewModel(app) {
     private var historyRepository: HistoryRepository? = null
     private val mutableHistory = MutableStateFlow(PortfolioHistory())
     val history = mutableHistory.asStateFlow()
+    private val recordStore = DayRecordStore(app)
+    private val mutableRecords = MutableStateFlow(try { DayRecords(recordStore.load()) } catch (_: Exception) { DayRecords(unreadable = true) })
+    val records = mutableRecords.asStateFlow()
     private var historyJob: Job? = null
     private var requestedHistoryAssets: List<Asset> = emptyList()
     init {
@@ -120,6 +123,8 @@ class PortfolioViewModel(app: Application): AndroidViewModel(app) {
         foregroundJob?.cancel(); foregroundJob = null
         // Closing the app during a first query must not leave the account without a balance. Once per launch, so a failure never loops.
         if (active && !openedBefore) { openedBefore = true; startBalances(mutableState.value.run { accounts.filter { (snapshots[it.id]?.at ?: 0) == 0L } }) }
+        // Once a day, so that the day can be recorded. Never in the middle of a transfer: scanning a QR code also leaves the app for a moment.
+        if (active && mutableTransfer.value.assetId == null && !mutableState.value.busy) startBalances(mutableState.value.dueToday(System.currentTimeMillis()), automatic = true)
         if (active) foregroundJob = viewModelScope.launch {
             supervisorScope {
                 launch { while (isActive) { try { refreshQuotes() } catch (e: CancellationException) { throw e } catch (e: Exception) { reportMessage(e.message ?: "Price refresh failed") }; delay(30_000) } }
@@ -211,7 +216,19 @@ class PortfolioViewModel(app: Application): AndroidViewModel(app) {
             finally { mutableSources.update { it.copy(running = false) } }
         }
     }
-    private suspend fun persist() { if (storageLocked) return; saveMutex.withLock { val snapshot = mutableState.value; withContext(Dispatchers.IO) { store.save(snapshot) } } }
+    private suspend fun persist() { if (storageLocked) return; saveMutex.withLock { val snapshot = mutableState.value; withContext(Dispatchers.IO) { store.save(snapshot) }; keepRecord() } }
+    /**
+     * A failure here never stops what was being saved: the accounts are already on disk, and the next save tries again.
+     * Not cancellable: memory and file have to hold the same days, because every save writes all of them.
+     */
+    private suspend fun keepRecord() = withContext(NonCancellable) {
+        val now = mutableRecords.value; if (now.unreadable) return@withContext
+        val days = mutableState.value.dayRecord(System.currentTimeMillis())?.let { now.days.keeping(it) } ?: return@withContext
+        mutableRecords.value = try { withContext(Dispatchers.IO) { recordStore.save(days) }; DayRecords(days) } catch (_: Exception) { now.copy(unsaved = true) }
+    }
+    fun deleteRecords() { viewModelScope.launch { saveMutex.withLock {
+        try { withContext(Dispatchers.IO) { recordStore.save(emptyList()) }; mutableRecords.value = DayRecords() } catch (e: CancellationException) { throw e } catch (e: Exception) { reportMessage(e.message ?: "Operation failed") }
+    } } }
     private fun action(block: suspend () -> Unit) {
         if (mutableState.value.busy) return
         mutableState.update { it.copy(busy = true, message = null) }
@@ -280,10 +297,7 @@ class PortfolioViewModel(app: Application): AndroidViewModel(app) {
     }
     fun watchAddress(chain: Chain, address: String, name: String, onAdded: () -> Unit) = action {
         check(!storageLocked) { "Encrypted storage is unavailable" }
-        val valid = try { engine.run("validate", JSONObject().put("chain", chain.name).put("address", address.trim())) }
-            catch (e: CancellationException) { throw e }
-            catch (e: Exception) { error(if (e.message?.contains("Offline transaction engine") == true) e.message!! else "Invalid watch address") }
-        val checked = normalizeAddress(chain, JSONObject(valid).getString("address"))
+        val checked = validAddress(chain, address)
         val known = withContext(Dispatchers.Default) { mutableState.value.hasAddress(chain, checked) }
         check(!known) { "Account already imported" }
         val account = Account(java.util.UUID.randomUUID().toString(), name.trim().take(60).ifBlank { chain.title }, chain, "", "", checked, watchOnly = true)
@@ -294,16 +308,39 @@ class PortfolioViewModel(app: Application): AndroidViewModel(app) {
         val owners = mutableState.value.accounts.filter { it.chain == chain && it.canRotateReceivingAddress }; balanceSync.cancel(owners.map { it.id }.toSet())
         startBalances(listOf(account) + owners)
     }
+    /** The same check as for sending, so a saved address can always be used. */
+    fun saveContact(chain: Chain, address: String, name: String, onSaved: () -> Unit) = action {
+        check(!storageLocked) { "Encrypted storage is unavailable" }
+        val checked = validAddress(chain, address); val title = name.trim().take(60); require(title.isNotEmpty())
+        mutableState.value.contact(chain, checked)?.let { error("Address is already saved") }
+        check(mutableState.value.contacts.none { it.chain == chain && it.name.equals(title, ignoreCase = true) }) { "Contact name is already used" }
+        val contact = Contact(java.util.UUID.randomUUID().toString(), title, chain, checked)
+        mutableState.update { it.copy(contacts = it.contacts + contact) }
+        try { persist() } catch (e: Exception) { mutableState.update { it.copy(contacts = it.contacts - contact) }; throw e }
+        onSaved()
+    }
+    fun renameContact(id: String, name: String) {
+        val title = name.trim().take(60); val contact = mutableState.value.contacts.find { it.id == id } ?: return; if (title.isEmpty()) return
+        if (mutableState.value.contacts.any { it.id != id && it.chain == contact.chain && it.name.equals(title, ignoreCase = true) }) { reportMessage("Contact name is already used"); return }
+        mutableState.update { it.copy(contacts = it.contacts.map { c -> if (c.id == id) c.copy(name = title) else c }) }; saveAsync()
+    }
+    fun deleteContact(id: String) { mutableState.update { it.copy(contacts = it.contacts.filterNot { c -> c.id == id }) }; saveAsync() }
+    private suspend fun validAddress(chain: Chain, address: String): String {
+        val valid = try { engine.run("validate", JSONObject().put("chain", chain.name).put("address", address.trim())) }
+            catch (e: CancellationException) { throw e }
+            catch (e: Exception) { error(if (e.message?.contains("Offline transaction engine") == true) e.message!! else "Invalid watch address") }
+        return normalizeAddress(chain, JSONObject(valid).getString("address"))
+    }
     fun renameAccount(id: String, name: String) {
         if (name.isBlank()) return
         mutableState.update { it.copy(accounts = it.accounts.map { a -> if (a.id == id) a.copy(name = name.trim().take(60)) else a }) }; saveAsync()
     }
     fun refresh() { if (!mutableState.value.busy) startBalances(mutableState.value.accounts) }
     /** Prices are asked once for the rows already listed; rows that a balance query adds are priced after it. */
-    private fun startBalances(targets: List<Account>) {
+    private fun startBalances(targets: List<Account>, automatic: Boolean = false) {
         if (storageLocked || targets.isEmpty()) return
         val listed = viewModelScope.async(start = CoroutineStart.LAZY) { priceRows(mutableState.value.assets) }
-        balanceSync.start(targets) { added ->
+        balanceSync.start(targets, automatic) { added ->
             val first = listed.await()
             val priced = added.filter { PriceMapping.symbol(it) != null }
             if (priced.isNotEmpty()) priceRows(priced, first.error)
@@ -336,6 +373,7 @@ class PortfolioViewModel(app: Application): AndroidViewModel(app) {
     fun reportMessage(message: String) { mutableState.update { it.copy(message = message) } }
     fun openTransfer(assetId: String) {
         if (mutableTransfer.value.working || mutableState.value.sendLocked) return
+        endAutomaticBalances()
         val asset = mutableState.value.assets.find { it.id == assetId } ?: return
         if (canTransfer(asset) && mutableState.value.accounts.any { it.id == asset.accountId && !it.watchOnly }) mutableTransfer.value = TransferUi(assetId = assetId,
             given = mutableState.value.transfers.filter { it.accountId == asset.accountId && (it.status == TransferStatus.RELEASED || it.status == TransferStatus.EXPIRED) }.map { it.txid }.toSet())
@@ -343,6 +381,8 @@ class PortfolioViewModel(app: Application): AndroidViewModel(app) {
     fun editTransfer(recipient: String, amount: String, maximum: Boolean) {
         if (!mutableTransfer.value.working) mutableTransfer.update { it.copy(recipient = recipient.take(300), amount = amount.take(90), maximum = maximum, draft = null, error = null, stage = null) }
     }
+    /** The balance of the account is read again before every transfer, so nothing is lost by stopping the update the app started by itself. */
+    private fun endAutomaticBalances() = mutableState.value.run { yielding.intersect(balanceWork.keys) }.let { if (it.isNotEmpty()) balanceSync.cancel(it) }
     fun closeTransfer() { if (!mutableTransfer.value.working) mutableTransfer.value = TransferUi() }
     private suspend fun freshAccount(account: Account) {
         val attempted = System.currentTimeMillis()
@@ -416,6 +456,7 @@ class PortfolioViewModel(app: Application): AndroidViewModel(app) {
         val account = mutableState.value.accounts.first { it.id == accountId }
         check(account.canRotateReceivingAddress)
         // The scan would overwrite the highest used index with an older one.
+        if (accountId in mutableState.value.yielding) balanceSync.cancel(setOf(accountId))
         check(accountId !in mutableState.value.balanceWork) { "Account balance update in progress" }
         val knownUsed = mutableState.value.snapshots[accountId]?.highestUsedReceiveIndex ?: -1
         val first = maxOf(account.receiveIndex + 1, knownUsed + 1)

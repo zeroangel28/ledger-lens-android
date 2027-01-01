@@ -8,12 +8,15 @@ import java.time.ZoneOffset
 
 const val HISTORY_DAY_MS = 86_400_000L
 enum class HistoryRange(val label: String) {
-    WEEK("historyWeek"), MONTH("historyMonth"), QUARTER("historyQuarter"), HALF_YEAR("historyHalfYear");
+    WEEK("historyWeek"), MONTH("historyMonth"), QUARTER("historyQuarter"), HALF_YEAR("historyHalfYear"),
+    /** Only for recorded days: prices are read for six months. */
+    ALL("historyAll");
     fun start(today: LocalDate): LocalDate = when (this) {
         WEEK -> today.minusWeeks(1)
         MONTH -> today.minusMonths(1)
         QUARTER -> today.minusMonths(3)
         HALF_YEAR -> today.minusMonths(6)
+        ALL -> LocalDate.ofEpochDay(0)
     }
 }
 fun historyToday(now: Long): LocalDate = Instant.ofEpochMilli(now).atZone(ZoneOffset.UTC).toLocalDate()

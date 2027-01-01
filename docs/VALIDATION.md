@@ -106,7 +106,7 @@ The UI test exercises empty onboarding, scrolling to the demo action, the explic
 
 JVM evidence includes published BIP84 receive/change vectors, IOHK Cardano BIP32 V2 public derivation vector, Ethereum/TRON address conversion from a public curve point, HID/BLE fragmentation and out-of-order rejection, signing-command rejection, APDU path/status handling, precise zero filtering, contract identity pricing and decimal serialization.
 
-Screenshots contain **demo data only**, not real account balances or current prices:
+Screenshots contain **demo data only**, not real account balances or addresses. Pictures 01 to 09 were retaken with v0.12.0 and no longer show the v0.1 interface; the onboarding page shows public reference rates of that day. Pictures 10 to 15 show what v0.12.0 added. The `v011-*` and `v020-*` pictures stay as evidence of those versions:
 
 - [Traditional Chinese onboarding](screenshots/01-onboarding-zh-TW.png)
 - [Light portfolio](screenshots/02-portfolio-light-zh-TW.png)
@@ -116,6 +116,9 @@ Screenshots contain **demo data only**, not real account balances or current pri
 - [Small display, large text](screenshots/06-small-large-text.png)
 - [Landscape portfolio](screenshots/07-landscape.png), [scrolled landscape assets](screenshots/08-landscape-assets.png)
 - [Small display asset rows](screenshots/09-small-large-text-assets.png)
+- Daily record: [Traditional Chinese](screenshots/10-daily-record-zh-TW.png), [English](screenshots/13-daily-record-en.png)
+- Address book while sending: [Traditional Chinese](screenshots/11-address-book-zh-TW.png), [English](screenshots/14-address-book-en.png)
+- Look-alike address warning: [Traditional Chinese](screenshots/12-fake-address-zh-TW.png), [English](screenshots/15-fake-address-en.png)
 
 SHA-256 of the supplied local debug APK:
 

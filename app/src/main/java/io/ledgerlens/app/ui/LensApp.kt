@@ -102,7 +102,7 @@ private const val SETTINGS = 2
     priceAlerts: PriceAlertStatus = PriceAlertStatus(), onPriceAlerts: (PriceAlertSettings) -> Unit = {}, onTestNotification: () -> Unit = {}, onNotificationSettings: () -> Unit = {},
     history: PortfolioHistory = PortfolioHistory(), onHistory: () -> Unit = {}, backgroundHealth: BackgroundHealth = BackgroundHealth(),
     onBatterySettings: () -> Unit = {}, onBatteryOptimizationSettings: () -> Unit = {}, onBackgroundTest: () -> Unit = {},
-    onMarketOpened: () -> Unit = {}, wizard: ImportWizard? = null, sources: SourceReport = SourceReport(), features: FeatureActions = FeatureActions()
+    onMarketOpened: () -> Unit = {}, wizard: ImportWizard? = null, sources: SourceReport = SourceReport(), features: FeatureActions = FeatureActions(), records: DayRecords = DayRecords()
 ) {
     val s = remember(state.preferences.language) { Strings(state.preferences.language) }
     var tab by rememberSaveable { mutableIntStateOf(HOME) }
@@ -119,6 +119,10 @@ private const val SETTINGS = 2
     var receiving by rememberSaveable { mutableStateOf<String?>(null) }
     var receivingAsset by rememberSaveable { mutableStateOf<String?>(null) }
     var historyOpen by rememberSaveable { mutableStateOf(false) }
+    var contactId by rememberSaveable { mutableStateOf<String?>(null) }
+    /** The address to save as a contact. Without a chain the user picks both. */
+    var saving by rememberSaveable { mutableStateOf<String?>(null) }; var savingChain by rememberSaveable { mutableStateOf<Chain?>(null) }
+    fun save(chain: Chain?, address: String) { savingChain = chain; saving = address }
     // The preview never covers real accounts: the first one ends it, and removing the last one does not bring it back.
     val previewing = preview && state.accounts.isEmpty()
     LaunchedEffect(state.accounts.isEmpty()) { if (preview && state.accounts.isNotEmpty()) { preview = false; tab = HOME } }
@@ -166,14 +170,15 @@ private const val SETTINGS = 2
                     onAsset = { assetId = it.id }, onSources = { settingsPage = "Data"; tab = SETTINGS }, onAllocation = { allocationOpen = true }) }
                 ACTIVITY -> Activity(shown, s, previewing, { preview = false }, page, activityKind, { activityKind = it }, activityChain, { activityChain = it }, { settingsPage = "Data"; tab = SETTINGS }, { receiptId = it.id }) { txid = it.txid }
                 ACCOUNTS -> Accounts(shown, s, previewing, { preview = false }, page, { adding = true }) { accountId = it.id }
-                else -> Settings(settingsPage, { settingsPage = it }, state.preferences, s, onPreferences, page, sources, features.checkSources) {
+                else -> Settings(settingsPage, { settingsPage = it }, state.preferences, s, onPreferences, page, sources, features.checkSources, book = { AddressBookPage(state.contacts, s, { save(null, "") }) { contactId = it.id } }) {
                     PriceAlertSettingsPanel(priceAlerts, s, onPriceAlerts, onTestNotification, onNotificationSettings, backgroundHealth, onBatterySettings, onBatteryOptimizationSettings, onBackgroundTest)
                 }
             }
         }
     }
-    if (historyOpen) ModalBottomSheet(onDismissRequest = { historyOpen = false }) {
-        Column(Modifier.padding(16.dp).verticalScroll(rememberScrollState())) { HistoryChartCard(history, state.preferences.privacy, s, onHistory) }
+    // Half open, the chart would be below the edge.
+    if (historyOpen) ModalBottomSheet(onDismissRequest = { historyOpen = false }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(Modifier.padding(16.dp).verticalScroll(rememberScrollState())) { HistorySheet(history, records, state.preferences, s, onHistory, features.deleteRecords) }
     }
     if (allocationOpen) ModalBottomSheet(onDismissRequest = { allocationOpen = false }) {
         if (previewing) Box(Modifier.padding(horizontal = 24.dp).padding(bottom = 16.dp)) { Notice(s["demoNotice"], Icons.Outlined.Info) }
@@ -185,7 +190,7 @@ private const val SETTINGS = 2
     shown.accounts.find { it.id == accountId }?.let { a ->
         AccountScreen(a, shown, s, previewing, { accountId = null }, { receiving = a.id; receivingAsset = null }, { features.rename(a.id, it) }) { onRemove(a.id); accountId = null }
     }
-    shown.transfers.find { it.txid == txid }?.let { TransferDetail(it, s, state.preferences.privacy, previewing, state.transferWork, features.unlock) { txid = null } }
+    shown.transfers.find { it.txid == txid }?.let { TransferDetail(it, s, state.preferences.privacy, previewing, state.transferWork, features.unlock, state.contact(it.chain, it.recipient), { save(it.chain, it.recipient) }) { txid = null } }
     shown.receipts.values.firstNotNullOfOrNull { log -> log.rows.find { it.id == receiptId } }?.let { ReceiptDetail(it, shown, s, previewing) { receiptId = null } }
     picking?.let { mode -> PickAsset(mode, state, s, { picking = null }) { asset -> picking = null; if (mode == "send") onSend(asset.id) else openReceive(asset) } }
     if (connect) ModalBottomSheet(onDismissRequest = { if (!state.busy) connect = false }) { ConnectionPanel(state, devices, connection, s, onUsb, onScan, onBle, onDisconnect) }
@@ -193,11 +198,15 @@ private const val SETTINGS = 2
         state.accounts.find { it.id == receiving }?.let { a -> ReceiveScreen(a, s, state.busy, connection, { receiving = null }, { connect = true }, { onVerify(a.id, it) }, state.assets.find { it.id == receivingAsset }, { onGenerateReceive(a.id) }) }
         state.assets.find { it.id == transfer.assetId }?.let { asset -> state.accounts.find { it.id == asset.accountId }?.let { account ->
             val used = state.transfers.any { it.chain == asset.chain && it.recipient == transfer.draft?.recipient && it.status == TransferStatus.CONFIRMED }
-            SendScreen(transfer, asset, account, s, connection, onTransferClose, { connect = true }, onTransferEdit, onTransferScan, onPrepare, onConfirm, newRecipient = !used, privacy = state.preferences.privacy) {
-                assetId = null; tab = ACTIVITY; onTransferClose()
-            }
+            val address = transfer.draft?.recipient ?: transfer.recipient
+            val known = remember(state.accounts, state.contacts, state.transfers, state.receipts, asset.chain) { state.knownAddresses(asset.chain) }
+            SendScreen(transfer, asset, account, s, connection, onTransferClose, { connect = true }, onTransferEdit, onTransferScan, onPrepare, onConfirm, newRecipient = !used, privacy = state.preferences.privacy,
+                onActivity = { assetId = null; tab = ACTIVITY; onTransferClose() }, contacts = state.contacts.filter { it.chain == asset.chain }.sortedBy { it.name.lowercase() },
+                contact = state.contact(asset.chain, address), similar = remember(known, address) { known.lookalike(asset.chain, address) }, onSaveContact = { save(asset.chain, transfer.recipient) })
         } }
     }
+    state.contacts.find { it.id == contactId }?.let { c -> ContactScreen(c, s, { features.renameContact(c.id, it) }, { contactId = null; features.deleteContact(c.id) }) { contactId = null } }
+    saving?.let { address -> ContactForm(state, s, savingChain, address, features.saveContact) { saving = null } }
     if (adding && wizard == null) AddAccountScreen(s, state.busy, { adding = false }, { adding = false; features.openWizard() }, features.watch)
     wizard?.let { ImportWizardScreen(it, state.accounts, state.busy, devices, s, features, onUsb, onScan, onBle, state.balanceWork) }
     state.message?.let { message -> AlertDialog(onDismissRequest = onDismiss, title = { Text("Ledger Lens") }, text = { Text(s.explain(message)) }, confirmButton = { TextButton(onClick = onDismiss) { Text(s["close"]) } }) }
@@ -342,7 +351,7 @@ private val amountColumn = 180.dp
             }
             val naming = state.accounts.filter { state.balanceWork[it.id] == BalanceStage.TOKENS }
             // Watched addresses cannot send anyway, so the grey button needs no explanation for them.
-            if (naming.isNotEmpty()) item { Box(Modifier.padding(bottom = 12.dp)) { Notice(s["tokensLoading"] + naming.chainTitles() + if (state.accounts.any { !it.watchOnly }) "\n" + s["sendWaits"] else "", Icons.Outlined.HourglassTop) } }
+            if (naming.isNotEmpty()) item { Box(Modifier.padding(bottom = 12.dp)) { Notice(s["tokensLoading"] + naming.chainTitles() + if (state.sendLocked && state.accounts.any { !it.watchOnly }) "\n" + s["sendWaits"] else "", Icons.Outlined.HourglassTop) } }
             // A failed update has its own explanation below.
             if (state.accounts.any { it.id !in state.balanceWork && state.snapshots[it.id]?.let { snap -> snap.tokensUnread && snap.error == null && snap.warning == null } == true }) item { Box(Modifier.padding(bottom = 12.dp)) { Notice(s["tokensUnread"], Icons.Outlined.Info) } }
             item { HomeProblems(state, s, preview, onSources) }
@@ -411,7 +420,7 @@ private val amountColumn = 180.dp
         }
         val records = (state.transfers.filter { it.accountId == asset.accountId && it.symbol == asset.symbol }.map { it.createdAt to it as Any } +
             state.receipts[asset.accountId]?.rows.orEmpty().filter { it.contract == asset.contract }.map { it.at to it as Any }).sortedByDescending { it.first }
-        if (records.isNotEmpty() && !asset.isStaking) Column { Text(s["assetActivity"], style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant); records.take(10).forEach { (_, r) -> if (r is TransferRecord) TransferRow(r, s, privacy) { onTransfer(r) } else if (r is Receipt) ReceiptRow(r, state, s) { onReceipt(r) } } }
+        if (records.isNotEmpty() && !asset.isStaking) Column { Text(s["assetActivity"], style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant); records.take(10).forEach { (_, r) -> if (r is TransferRecord) TransferRow(r, s, privacy, state.contact(r.chain, r.recipient)) { onTransfer(r) } else if (r is Receipt) ReceiptRow(r, state, s) { onReceipt(r) } } }
         if (asset.contract != null && !asset.isStaking) Advanced(s) { Text(s["contract"], style = MaterialTheme.typography.labelLarge); Text(asset.contract, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) }
         if (!preview) TextButton(onClick = onHide, modifier = primaryButton) { Text(s[if (asset.hidden) "show" else "hide"]) }
     }
@@ -430,8 +439,8 @@ private val amountColumn = 180.dp
     }
 }
 
-@Composable private fun TransferRow(r: TransferRecord, s: Strings, privacy: Boolean, onClick: () -> Unit) =
-    ListRow(s["send"] + " " + r.symbol, s["short" + r.status.name] + " · " + timestamp(r.createdAt), onClick, { Coin(r.symbol, r.chain) }, if (privacy) "••••" else "−" + groupDigits(r.amount), alert = r.status == TransferStatus.FAILED || r.status == TransferStatus.UNKNOWN)
+@Composable private fun TransferRow(r: TransferRecord, s: Strings, privacy: Boolean, contact: Contact?, onClick: () -> Unit) =
+    ListRow(s["send"] + " " + r.symbol, listOfNotNull(contact?.name, s["short" + r.status.name], timestamp(r.createdAt)).joinToString(" · "), onClick, { Coin(r.symbol, r.chain) }, if (privacy) "••••" else "−" + groupDigits(r.amount), alert = r.status == TransferStatus.FAILED || r.status == TransferStatus.UNKNOWN)
 @Composable private fun ReceiptRow(r: Receipt, state: PortfolioState, s: Strings, onClick: () -> Unit) {
     val account = state.accounts.find { it.id == r.accountId }?.name?.takeIf { state.accounts.count { a -> a.chain == r.chain } > 1 }
     ListRow(s["received"] + " " + tokenLabel(r.symbol, s), listOfNotNull(s["unverified"].takeIf { !r.verified }, r.chain.title.takeIf { r.contract != null }, unnamedContract(r.symbol, r.contract), account, receivedAt(r.at)).joinToString(" · "), onClick, { if (r.verified) Coin(r.symbol, r.chain) else UnknownCoin() }, if (state.preferences.privacy) "••••" else "+" + groupDigits(shortQuantity(BigDecimal(r.amount))), alert = !r.verified)
@@ -470,7 +479,7 @@ private val amountColumn = 180.dp
             else if (errors.isNotEmpty()) item { Box(Modifier.padding(vertical = 8.dp)) { FailureNotice(s["transferError"], errors, null, s, state.preferences.privacy) } }
         }
         if (rows.isEmpty() && settled) item { Text(s[if (kind == "received") "receiptEmpty" else "activityEmpty"], Modifier.padding(vertical = 24.dp)) }
-        items(rows, key = { if (it is Receipt) it.id else (it as TransferRecord).txid }) { r -> if (r is Receipt) ReceiptRow(r, state, s) { onReceipt(r) } else if (r is TransferRecord) TransferRow(r, s, state.preferences.privacy) { onOpen(r) } }
+        items(rows, key = { if (it is Receipt) it.id else (it as TransferRecord).txid }) { r -> if (r is Receipt) ReceiptRow(r, state, s) { onReceipt(r) } else if (r is TransferRecord) TransferRow(r, s, state.preferences.privacy, state.contact(r.chain, r.recipient)) { onOpen(r) } }
         if (unknown.isNotEmpty()) item { TextButton(onClick = { unverified = !unverified }, modifier = Modifier.heightIn(min = 48.dp)) { Text(s[if (unverified) "unverifiedHide" else "unverifiedShow"].format(unknown.size)) } }
         if (kind != "sent" && logs.any { it.more }) item { Text(s["receiptMore"], Modifier.padding(top = 12.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         item { Text(s[if (kind == "received") "receiptHint" else if (kind == "sent") "sentHint" else "activityHint"], Modifier.padding(vertical = 16.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -486,6 +495,7 @@ private val amountColumn = 180.dp
         Text(s["sender"], style = MaterialTheme.typography.labelLarge)
         if (r.sender == null) Text(s["senderUnknown"]) else {
             state.accounts.find { it.chain == r.chain && it.address == r.sender }?.let { Text(s["senderOwn"] + it.name) }
+            state.contact(r.chain, r.sender)?.let { Text(s["bookIs"].format(it.name)) }
             Text(r.sender, fontFamily = FontFamily.Monospace)
             // Look-alike addresses are planted in histories so that people copy them.
             Text(s["senderWarning"], style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -498,7 +508,7 @@ private val amountColumn = 180.dp
         }
     }
 }
-@Composable private fun TransferDetail(r: TransferRecord, s: Strings, privacy: Boolean, preview: Boolean, working: Boolean, onUnlock: (String) -> Unit, onClose: () -> Unit) {
+@Composable private fun TransferDetail(r: TransferRecord, s: Strings, privacy: Boolean, preview: Boolean, working: Boolean, onUnlock: (String) -> Unit, contact: Contact?, onSave: () -> Unit, onClose: () -> Unit) {
     val clipboard = LocalClipboardManager.current; val uri = LocalUriHandler.current; var copied by remember { mutableStateOf(false) }; var unlocking by remember { mutableStateOf(false) }
     val ready = r.canUnlock(System.currentTimeMillis())
     if (unlocking) AlertDialog(onDismissRequest = { unlocking = false }, title = { Text(s["unlockTitle"]) }, text = { Text(s["unlockBody"]) },
@@ -515,7 +525,8 @@ private val amountColumn = 180.dp
         if (ready && !preview) OutlinedButton(onClick = { unlocking = true }, enabled = !working, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(s[if (working) "unlockChecking" else "unlockAccount"]) }
         r.error?.let { Text(s.explain(it), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
         Column { DetailLine(s["sentAt"], timestamp(r.createdAt)); DetailLine(s["network"], r.chain.title) }
-        Text(s["recipient"], style = MaterialTheme.typography.labelLarge); Text(r.recipient, fontFamily = FontFamily.Monospace)
+        Text(s["recipient"], style = MaterialTheme.typography.labelLarge); contact?.let { Text(it.name, style = MaterialTheme.typography.titleMedium) }; Text(r.recipient, fontFamily = FontFamily.Monospace)
+        if (contact == null && !preview) TextButton(onClick = onSave, modifier = Modifier.heightIn(min = 48.dp)) { Text(s["bookSave"]) }
         Text(s["txId"], style = MaterialTheme.typography.labelLarge); Text(r.txid, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
         if (!preview) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             OutlinedButton(onClick = { clipboard.setText(AnnotatedString(r.txid)); copied = true }, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) { Text(s[if (copied) "copied" else "copyTxid"]) }
@@ -617,9 +628,9 @@ private fun accountAmounts(a: Account, value: AccountValue, coins: String?, miss
     }
 }
 
-@Composable private fun Settings(page: String?, onPage: (String) -> Unit, p: Preferences, s: Strings, onChange: (Preferences) -> Unit, modifier: Modifier, sources: SourceReport, onCheckSources: () -> Unit, alerts: @Composable () -> Unit) {
+@Composable private fun Settings(page: String?, onPage: (String) -> Unit, p: Preferences, s: Strings, onChange: (Preferences) -> Unit, modifier: Modifier, sources: SourceReport, onCheckSources: () -> Unit, book: @Composable () -> Unit, alerts: @Composable () -> Unit) {
     if (page == null) { LazyColumn(modifier, contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp)) {
-        items(listOf("Security", "Alerts", "Display", "Data", "Advanced")) { k -> ListRow(s["set$k"], s["set${k}Hint"], { onPage(k) }) }
+        items(listOf("Book", "Security", "Alerts", "Display", "Data", "Advanced")) { k -> ListRow(s["set$k"], s["set${k}Hint"], { onPage(k) }) }
         item { Column(Modifier.padding(vertical = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { Text(s["security"], color = MaterialTheme.colorScheme.onSurfaceVariant); Text("Ledger Lens · v${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.labelMedium) } }
     }; return }
     var key by remember(p.blockfrostKey) { mutableStateOf(p.blockfrostKey) }
@@ -640,6 +651,7 @@ private fun accountAmounts(a: Account, value: AccountValue, coins: String?, miss
         }
         item { Section(s["security"]) { Text(s["securityHint"], color = MaterialTheme.colorScheme.onSurfaceVariant) } } }
         "Alerts" -> item { alerts() }
+        "Book" -> item { book() }
         "Display" -> { item {
             Section(s["currency"]) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { listOf("USDT" to "USDT", "TWD" to s["twd"]).forEach { (code, label) -> FilterChip(selected = p.currency == code, onClick = { onChange(p.copy(currency = code)) }, label = { Text(label) }) } }
